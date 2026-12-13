@@ -12,6 +12,8 @@ export interface AnimationData {
   twitch: number;
   /** Damage-reactive limp factor (0 = healthy, 1 = near death) */
   damageLevel: number;
+  /** Upper-body squash on heavy foot plants (0 = none, 0.06 = squashed 6%). */
+  squash: number;
 }
 
 /** Per-type gait personality. Angles in radians, see JointPose for the conventions. */
@@ -36,6 +38,8 @@ export interface GaitStyle {
   twitch: number;
   /** How hard hits jerk the body (1 = full flinch; heavy types shrug hits off). */
   hitResponse: number;
+  /** Upper-body squash on each foot plant (fraction): weight, from light shamblers to bosses. */
+  squash: number;
 }
 
 const ALL_LIMBS: LimbFlags = {
@@ -64,6 +68,7 @@ const GAITS = {
     limpBias: 0.15,
     hitResponse: 1,
     twitch: 1,
+    squash: 0.02,
   },
   FAST: {
     legSwing: 0.6,
@@ -76,6 +81,7 @@ const GAITS = {
     limpBias: 0.05,
     hitResponse: 1.1,
     twitch: 0.6,
+    squash: 0.012,
   },
   TANK: {
     legSwing: 0.3,
@@ -88,6 +94,7 @@ const GAITS = {
     limpBias: 0.2,
     hitResponse: 0.45,
     twitch: 0.6,
+    squash: 0.05,
   },
   BOSS: {
     legSwing: 0.28,
@@ -100,6 +107,7 @@ const GAITS = {
     limpBias: 0.25,
     hitResponse: 0.3,
     twitch: 0.5,
+    squash: 0.065,
   },
   NECRO_TANK: {
     legSwing: 0.3,
@@ -112,6 +120,7 @@ const GAITS = {
     limpBias: 0.22,
     hitResponse: 0.35,
     twitch: 0.5,
+    squash: 0.06,
   },
   STEALTH: {
     legSwing: 0.4,
@@ -124,6 +133,7 @@ const GAITS = {
     limpBias: 0.1,
     hitResponse: 0.9,
     twitch: 0.8,
+    squash: 0.01,
   },
   SWARM: {
     legSwing: 0.5,
@@ -136,6 +146,7 @@ const GAITS = {
     limpBias: 0.15,
     hitResponse: 1.2,
     twitch: 1.2,
+    squash: 0.015,
   },
   ARMORED: {
     legSwing: 0.32,
@@ -148,6 +159,7 @@ const GAITS = {
     limpBias: 0.12,
     hitResponse: 0.6,
     twitch: 0.6,
+    squash: 0.035,
   },
   MECHANICAL: {
     legSwing: 0.35,
@@ -160,6 +172,7 @@ const GAITS = {
     limpBias: 0,
     hitResponse: 0.5,
     twitch: 0,
+    squash: 0.03,
   },
 } satisfies Record<string, GaitStyle>;
 
@@ -170,6 +183,26 @@ const FLINCH_DAMPING = 14;
 const MAX_FLINCH = 1.1;
 /** How much each zombie's gait differs from its type's (+/- fraction), so a crowd isn't in lockstep. */
 const GAIT_VARIATION = 0.12;
+/** How quickly a zombie eases between standing and walking (per second): ~0.25 s, no snapping. */
+const MOVE_RATE = 4;
+/** How quickly the burning flail builds up and dies down (per second). */
+const BURN_RATE = 3;
+/** How quickly the limp catches up with the health bar (exponential rate per second). */
+const DAMAGE_EASE = 5;
+/** Twitch shape: new twitches start this fast (per s), ease in (per s), and fade (per s). */
+const TWITCH_CHANCE = 18;
+const TWITCH_EASE = 30;
+const TWITCH_FADE = 6.3;
+
+/** Exponential approach factor for rate `k` (per s) over `dt` s: frame-rate independent. */
+function approach(dt: number, k: number): number {
+  return 1 - Math.exp(-k * dt);
+}
+
+/** Move `v` towards `target` by at most `step`. */
+function stepTowards(v: number, target: number, step: number): number {
+  return v + Math.max(-step, Math.min(step, target - v));
+}
 
 /** Gait personality for an animator type (falls back to BASIC). */
 export function getGaitStyle(zombieType: string): GaitStyle {
@@ -214,9 +247,17 @@ export class ZombieAnimator {
   private phaseOffset: number;
   /** Stride phase (radians), advanced by cadence so speed changes never jump the pose. */
   private stridePhase: number;
-  private damageLevel = 0; // 0 = full health, 1 = near death
+  private damageLevel = 0; // 0 = full health, 1 = near death (eased towards damageTarget)
+  private damageTarget = 0;
   private twitchTimer = 0;
   private twitchValue = 0;
+  /** The twitch the head is easing towards; it fades back to 0 between twitches. */
+  private twitchTarget = 0;
+  /** 0 = standing still, 1 = walking; eases so starting and stopping don't snap the pose. */
+  private moveBlend = 0;
+  /** 0 = not burning, 1 = flailing; eases in and out. */
+  private burnBlend = 0;
+  private burning = false;
   private limbs: LimbFlags = { ...ALL_LIMBS };
   /** 0 = upright, 1 = fully prone; eases towards the crawl state. */
   private proneBlend = 0;
@@ -306,7 +347,12 @@ export class ZombieAnimator {
   reset(): void {
     this.proneBlend = 0;
     this.damageLevel = 0;
+    this.damageTarget = 0;
     this.twitchValue = 0;
+    this.twitchTarget = 0;
+    this.moveBlend = 0;
+    this.burnBlend = 0;
+    this.burning = false;
     this.limbs = { ...ALL_LIMBS };
     this.currentState = AnimationState.WALK;
     this.flinch = 0;
@@ -323,6 +369,8 @@ export class ZombieAnimator {
       limbs?: LimbFlags;
       /** Current movement speed (px/s). */
       speed?: number;
+      /** On fire: the arms flail and the head thrashes. */
+      burning?: boolean;
     }
   ): void {
     const dt = deltaTime / 1000;
@@ -339,24 +387,32 @@ export class ZombieAnimator {
     }
 
     const proneTarget = this.currentState === AnimationState.CRAWL ? 1 : 0;
-    const step = PRONE_RATE * dt;
-    this.proneBlend += Math.max(-step, Math.min(step, proneTarget - this.proneBlend));
+    this.proneBlend = stepTowards(this.proneBlend, proneTarget, PRONE_RATE * dt);
+    this.moveBlend = stepTowards(this.moveBlend, this.speed > 0 ? 1 : 0, MOVE_RATE * dt);
+    if (state.burning !== undefined) {
+      this.burning = state.burning;
+    }
+    this.burnBlend = stepTowards(this.burnBlend, this.burning ? 1 : 0, BURN_RATE * dt);
 
     this.stridePhase += TAU * this.getCadence() * dt;
 
     // Update damage level for damage-reactive animations
     if (state.health !== undefined && state.maxHealth !== undefined && state.maxHealth > 0) {
-      this.damageLevel = 1 - state.health / state.maxHealth;
+      this.damageTarget = Math.max(0, Math.min(1, 1 - state.health / state.maxHealth));
     }
+    // The limp and hunch build up over a moment rather than jumping with each hit
+    this.damageLevel += (this.damageTarget - this.damageLevel) * approach(dt, DAMAGE_EASE);
 
-    // Random twitches - more frequent when damaged
+    // Random twitches, more frequent when damaged. Timed in seconds (same at any game speed or
+    // frame rate), and the head eases into each one instead of popping
     this.twitchTimer += dt;
     const twitchFrequency = 2 + this.damageLevel * 5;
-    if (this.twitchTimer > 1 / twitchFrequency && Math.random() > 0.7) {
-      this.twitchValue = (Math.random() - 0.5) * (0.5 + this.damageLevel) * this.gait.twitch;
+    if (this.twitchTimer > 1 / twitchFrequency && Math.random() < approach(dt, TWITCH_CHANCE)) {
+      this.twitchTarget = (Math.random() - 0.5) * (0.5 + this.damageLevel) * this.gait.twitch;
       this.twitchTimer = 0;
     }
-    this.twitchValue *= 0.9;
+    this.twitchTarget *= 1 - approach(dt, TWITCH_FADE);
+    this.twitchValue += (this.twitchTarget - this.twitchValue) * approach(dt, TWITCH_EASE);
 
     this.updateFlinch(dt);
   }
@@ -366,7 +422,41 @@ export class ZombieAnimator {
     if (this.flinch !== 0) {
       this.applyFlinch(frame);
     }
+    if (this.burnBlend > 0) {
+      this.applyBurnFlail(frame);
+    }
     return frame;
+  }
+
+  /** How far into the burning flail the zombie is (0..1), for tests. */
+  getBurnBlend(): number {
+    return this.burnBlend;
+  }
+
+  /** How far from standing (0) to walking (1) the pose is, for tests. */
+  getMoveBlend(): number {
+    return this.moveBlend;
+  }
+
+  /**
+   * On fire: both arms thrash up around the head out of step with each other, the head whips
+   * side to side and the torso writhes. Machines barely react; crawlers flail less.
+   */
+  private applyBurnFlail(frame: AnimationData): void {
+    const j = frame.joints;
+    const t = this.animationTime * TAU + this.phaseOffset;
+    const b = this.burnBlend * Math.min(1, this.gait.twitch + 0.3) * (1 - j.prone * 0.5);
+    if (this.limbs.leftArm) {
+      j.shoulderL += b * (1.1 + Math.sin(t * 2.7) * 0.55 - j.shoulderL * 0.4);
+      j.elbowL += b * (0.5 + Math.sin(t * 3.4 + 1) * 0.45);
+    }
+    if (this.limbs.rightArm) {
+      j.shoulderR += b * (0.9 + Math.sin(t * 2.3 + 2.1) * 0.6 - j.shoulderR * 0.4);
+      j.elbowR += b * (0.6 + Math.sin(t * 3.1 + 0.4) * 0.45);
+    }
+    j.headTilt += b * Math.sin(t * 2.1) * 0.3;
+    j.headShift += b * Math.sin(t * 1.7 + 0.8) * 0.7;
+    j.torsoLean += b * (Math.sin(t * 1.3) * 0.06 - 0.04);
   }
 
   /**
@@ -390,11 +480,7 @@ export class ZombieAnimator {
   }
 
   private getBaseFrame(): AnimationData {
-    const upright =
-      this.currentState === AnimationState.IDLE ||
-      (this.currentState === AnimationState.CRAWL && this.speed <= 0)
-        ? this.getIdleFrame(this.animationTime + this.phaseOffset)
-        : this.getWalkFrame(this.stridePhase);
+    const upright = this.getUprightFrame();
 
     if (this.proneBlend <= 0) {
       return upright;
@@ -407,6 +493,28 @@ export class ZombieAnimator {
       ...crawl,
       joints: lerpPose(upright.joints, crawl.joints, this.proneBlend),
       bodyBob: upright.bodyBob + (crawl.bodyBob - upright.bodyBob) * this.proneBlend,
+      squash: upright.squash * (1 - this.proneBlend),
+    };
+  }
+
+  /** Standing or walking, eased between the two so starting and stopping never snap. */
+  private getUprightFrame(): AnimationData {
+    const m = this.moveBlend;
+    if (m >= 1) {
+      return this.getWalkFrame(this.stridePhase);
+    }
+    const idle = this.getIdleFrame(this.animationTime + this.phaseOffset);
+    if (m <= 0) {
+      return idle;
+    }
+    const walk = this.getWalkFrame(this.stridePhase);
+    // Smoothstep, so the first and last steps ease rather than lurch
+    const e = m * m * (3 - 2 * m);
+    return {
+      ...walk,
+      joints: lerpPose(idle.joints, walk.joints, e),
+      bodyBob: idle.bodyBob + (walk.bodyBob - idle.bodyBob) * e,
+      squash: walk.squash * e,
     };
   }
 
@@ -465,6 +573,7 @@ export class ZombieAnimator {
       bodyBob: plants * gait.bob + limpHitch + oneLegHitch,
       twitch: this.twitchValue,
       damageLevel: this.damageLevel,
+      squash: plants * gait.squash,
     };
   }
 
@@ -504,6 +613,7 @@ export class ZombieAnimator {
       bodyBob: groundBob * 0.6 + this.twitchValue * 0.3,
       twitch: this.twitchValue,
       damageLevel: this.damageLevel,
+      squash: 0,
     };
   }
 
@@ -515,10 +625,10 @@ export class ZombieAnimator {
     const reach = this.gait.armReach * 0.6;
 
     const joints: JointPose = {
-      hipL: 0.04,
-      hipR: -0.04,
-      kneeL: 0.08,
-      kneeR: 0.08,
+      hipL: this.limbs.leftLeg ? 0.04 : 0,
+      hipR: this.limbs.rightLeg ? -0.04 : 0,
+      kneeL: this.limbs.leftLeg ? 0.08 : 0,
+      kneeR: this.limbs.rightLeg ? 0.08 : 0,
       shoulderL: this.limbs.leftArm ? reach + breathe * 0.04 - this.damageLevel * 0.1 : 0,
       shoulderR: this.limbs.rightArm ? reach + Math.sin(time * 1.5 + 0.7) * 0.04 : 0,
       elbowL: 0.35 + breathe * 0.05,
@@ -535,6 +645,7 @@ export class ZombieAnimator {
       bodyBob: breathe * 0.8 + twitch + damageTwitch,
       twitch: this.twitchValue,
       damageLevel: this.damageLevel,
+      squash: 0,
     };
   }
 }

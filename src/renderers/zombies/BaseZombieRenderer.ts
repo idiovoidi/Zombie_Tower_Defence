@@ -21,7 +21,7 @@ import {
   type RigLimb,
 } from './rig/HumanoidRig';
 import { computeHumanoidRigLayout, legLength } from './rig/humanoidRigLayout';
-import { ZombieAnimator } from './ZombieAnimator';
+import { type AnimationData, ZombieAnimator } from './ZombieAnimator';
 import { ParticleType, ZombieParticleSystem } from './ZombieParticleSystem';
 import type { IZombieRenderer, ZombieRenderState } from './ZombieRenderer';
 
@@ -179,7 +179,8 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     }
 
     this.updateFacing(state.direction);
-    applyHumanoidPose(this.rig, anim.joints, anim.bodyBob);
+    applyHumanoidPose(this.rig, anim.joints, anim.bodyBob, anim.squash);
+    this.followShadow(anim);
     this.applyLimbVisibility(this.currentLimbs);
 
     // Update wounds if health changed significantly
@@ -233,6 +234,9 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     this.rig = rig;
     this.animator.setLimbLengths(legLength(layout), layout.upperArmLen + layout.foreArmLen);
     this.shadowPart = createHumanoidShadow(groundY, shadow?.size ?? 8 * scale);
+    // Pivot on the shadow's own centre so it can squash and stretch under the feet
+    this.shadowPart.pivot.set(0, groundY);
+    this.shadowPart.position.set(0, groundY);
     // Parts that subclasses may still decorate (Stealth draws an aura on the head)
     this.torsoPart = rig.torso;
     this.headPart = rig.head;
@@ -337,6 +341,20 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     this.rig.body.scale.x = this.turnFrom + (this.facing - this.turnFrom) * eased;
   }
 
+  /**
+   * Keep the ground shadow under the body: it spreads as the body dips onto a foot, follows the
+   * hip sway, and stretches forward under a crawling zombie's torso.
+   */
+  private followShadow(anim: AnimationData): void {
+    const j = anim.joints;
+    const groundY = this.rig.layout.groundY;
+    const sx = 1 + anim.bodyBob * 0.03 + anim.squash * 0.8 + j.prone * 0.45;
+    const sy = 1 + anim.bodyBob * 0.015 + j.prone * 0.15;
+    this.shadowPart.scale.set(Math.max(0.6, sx), Math.max(0.6, sy));
+    const forward = j.prone * groundY * 0.25 * this.rig.body.scale.x;
+    this.shadowPart.position.set(j.pelvisSway * 0.6 + forward, groundY);
+  }
+
   /** Current facing: 1 = towards +X, -1 = towards -X. */
   getFacing(): 1 | -1 {
     return this.facing;
@@ -351,6 +369,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
       isCrawling: state.isCrawling,
       limbs: state.limbs,
       speed: state.speed,
+      burning: this.isBurning,
     });
     if (state.limbs) {
       this.currentLimbs = state.limbs;

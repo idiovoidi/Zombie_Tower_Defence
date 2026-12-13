@@ -65,6 +65,43 @@ describe('zombie joint poses', () => {
     expect(sameSign).toBeLessThan(mid.length * 0.2);
   });
 
+  it('eases into a walk instead of snapping from standing', () => {
+    const a = new ZombieAnimator('BASIC');
+    a.update(16, { isMoving: true, speed: 25 });
+    expect(a.getMoveBlend()).toBeGreaterThan(0);
+    expect(a.getMoveBlend()).toBeLessThan(0.2);
+    run(a, { speed: 25 }, 30);
+    expect(a.getMoveBlend()).toBe(1);
+    run(a, { isMoving: false }, 30);
+    expect(a.getMoveBlend()).toBe(0);
+  });
+
+  it('flails the arms while burning and settles once the fire is out', () => {
+    const calm = run(new ZombieAnimator('BASIC'), { speed: 25 }, 90);
+    const a = new ZombieAnimator('BASIC');
+    const burning = run(a, { speed: 25, burning: true }, 90);
+    const avgShoulder = (fs: typeof calm) =>
+      fs.slice(45).reduce((sum, f) => sum + f.joints.shoulderL, 0) / 45;
+    expect(avgShoulder(burning)).toBeGreaterThan(avgShoulder(calm) + 0.4);
+    run(a, { speed: 25, burning: false }, 40);
+    expect(a.getBurnBlend()).toBe(0);
+  });
+
+  it('builds the limp up over a moment rather than jumping with the health bar', () => {
+    const a = new ZombieAnimator('BASIC');
+    const first = run(a, { health: 20, maxHealth: 100 }, 1)[0];
+    expect(first.damageLevel).toBeLessThan(0.2);
+    const later = run(a, { health: 20, maxHealth: 100 }, 120).pop();
+    expect(later?.damageLevel).toBeCloseTo(0.8, 2);
+  });
+
+  it('squashes heavy zombies harder on each foot plant', () => {
+    const peak = (type: string) =>
+      Math.max(...run(new ZombieAnimator(type), { speed: 25 }, 200).map(f => f.squash));
+    expect(peak('BOSS')).toBeGreaterThan(peak('BASIC') * 2);
+    expect(peak('BASIC')).toBeGreaterThan(0);
+  });
+
   it('leaves missing limbs at rest', () => {
     const frames = run(new ZombieAnimator('BASIC'), {
       limbs: { leftArm: false, rightArm: true, leftLeg: false, rightLeg: true },

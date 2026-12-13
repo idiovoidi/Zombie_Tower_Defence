@@ -9,8 +9,15 @@ import type { JointPose } from './jointPose';
  * forward (towards +X) is a negative rotation.
  *
  * @param bodyBob vertical dip of the whole body in px (positive = down)
+ * @param squash upper-body squash on a heavy foot plant (fraction): the torso shortens along the
+ *   spine and widens a little, pivoting at the hips so the feet stay planted
  */
-export function applyHumanoidPose(parts: HumanoidRigParts, pose: JointPose, bodyBob: number): void {
+export function applyHumanoidPose(
+  parts: HumanoidRigParts,
+  pose: JointPose,
+  bodyBob: number,
+  squash = 0
+): void {
   const l = parts.layout;
   parts.body.position.set(pose.pelvisSway, bodyBob + pose.prone * l.proneDrop);
 
@@ -25,6 +32,7 @@ export function applyHumanoidPose(parts: HumanoidRigParts, pose: JointPose, body
   parts.rightArm.joint.rotation = -pose.elbowR;
 
   parts.torsoRoot.rotation = pose.torsoLean;
+  parts.torsoRoot.scale.set(1 + squash * 0.5, 1 - squash);
 
   // The head partly counter-rotates so it stays more level than the torso, and shifts only a
   // couple of pixels: it is pinned to the neck, never sliding off it
