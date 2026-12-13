@@ -330,6 +330,16 @@ export class PlaytestBot {
     const path: string[] = [];
     for (let d = 0; node && d < 5; d++) {
       path.push(`${node.label || node.constructor.name}/${node.children.length}/${count(node)}`);
+      if (node.children.length > 200) {
+        // Many direct children: say what kinds they are
+        const kinds = new Map<string, number>();
+        for (const ch of node.children as Container[]) {
+          const k = `${ch.label || ch.constructor.name}${ch.visible ? '' : '-hidden'}`;
+          kinds.set(k, (kinds.get(k) ?? 0) + 1);
+        }
+        const most = [...kinds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+        path.push(`[${most.map(([k, n]) => `${k}x${n}`).join(' ')}]`);
+      }
       node = (node.children as Container[]).reduce<Container | undefined>(
         (best, ch) => (!best || count(ch) > count(best) ? ch : best),
         undefined
