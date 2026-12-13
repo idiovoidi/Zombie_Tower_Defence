@@ -612,21 +612,24 @@ export class PlaytestBot {
       }
       await this.snap('tower placed (build bounce)');
       // Click away from the info panel, then pick an aim for some towers
+      // New towers start on the last aim the player picked, so check that each press moves
+      // the aim on by one step rather than expecting a fixed starting mode.
       if (type === GameConfig.TOWER_TYPES.SNIPER) {
         const selected = await this.selectTower(tower);
-        const modes = [tower.getTargetMode()];
-        await this.clickButton(/^AIM:/); // closest -> first
-        modes.push(tower.getTargetMode());
-        await this.clickButton(/^AIM:/); // first -> strongest
-        modes.push(tower.getTargetMode());
-        if (modes[2] !== 'strongest') {
-          this.note(`AIM button on sniper: selected=${selected} ${modes.join(' -> ')}`);
+        for (let press = 0; press < 3 && tower.getTargetMode() !== 'strongest'; press++) {
+          const before = tower.getTargetMode();
+          await this.clickButton(/^AIM:/);
+          if (tower.getTargetMode() === before) {
+            this.note(`AIM button did not change the sniper's aim (selected=${selected})`);
+            break;
+          }
         }
       } else if (type === GameConfig.TOWER_TYPES.MACHINE_GUN && this.towerTypeCycle % 2 === 0) {
         await this.selectTower(tower);
+        const before = tower.getTargetMode();
         await this.key('t', 'KeyT');
-        if (tower.getTargetMode() !== 'first') {
-          this.note(`T key left machine gun on ${tower.getTargetMode()}`);
+        if (tower.getTargetMode() === before) {
+          this.note(`T key left machine gun on ${before}`);
         }
       }
       return true;
@@ -857,82 +860,109 @@ export class PlaytestBot {
     return best;
   }
 
-  /** Every build and upgrade worth considering, valued by extra damage per pass. */
-  private smartOptions(maxTowers: number): SmartOption[] {
-    const gm = this.ctx.gameManager;
-    const tm = gm.getTowerManager();
-    const towers = this.towers();
+  private towerDps(t: Tower): number {
+    return effectiveDps(t.getType(), t.getUpgradeLevel(), t.getSpecialty());
+  }
+
+  /** A new tower of each type at its best free spot. */
+  private buildOptions(towers: Tower[]): SmartOption[] {
+    const tm = this.ctx.gameManager.getTowerManager();
     const count = (type: string) => towers.filter(t => t.getType() === type).length;
-    const dps = (t: Tower) => effectiveDps(t.getType(), t.getUpgradeLevel(), t.getSpecialty());
     const options: SmartOption[] = [];
-    if (towers.length < maxTowers) {
-      for (const type of tm.getTowerTypes()) {
-        const spot = this.bestSpot(calculateTowerRange(type, 1));
-        if (!spot) {
-          continue;
-        }
-        let value = effectiveDps(type, 1, null) * spot.c * (1 / (1 + 0.25 * count(type)));
-        if (type === GameConfig.TOWER_TYPES.SLUDGE) {
-          const near = towers
-            .filter(t => Math.hypot(t.x - spot.p.x, t.y - spot.p.y) < t.getRange())
-            .reduce((sum, t) => sum + dps(t), 0);
-          value = count(type) >= Math.floor(towers.length / 6) ? 0 : near * spot.c * 0.12;
-        }
-        options.push({ kind: 'build', type, spot: spot.p, cost: tm.getTowerCost(type), value });
-      }
-    }
-    for (const t of towers) {
-      const level = t.getUpgradeLevel();
-      if (level >= t.getMaxUpgradeLevel() || t.isWrecked()) {
+    for (const type of tm.getTowerTypes()) {
+      const spot = this.bestSpot(calculateTowerRange(type, 1));
+      if (!spot) {
         continue;
       }
-      const p = { x: t.x, y: t.y };
-      const next = level + 1 === SPECIALTY_LEVEL ? pickSpecialty(t.getType()) : t.getSpecialty();
-      const gain =
-        effectiveDps(t.getType(), level + 1, next) *
-          this.coverage(p, statsAt(t.getType(), level + 1, next).range) -
-        dps(t) * this.coverage(p, t.getRange());
-      const value = t.getType() === GameConfig.TOWER_TYPES.SLUDGE ? gain + 5 : gain;
-      options.push({
-        kind: 'upgrade',
-        tower: t,
-        path: level + 1 === SPECIALTY_LEVEL ? next?.name : undefined,
-        cost: t.getUpgradeCost(),
-        value,
-      });
+      let value = effectiveDps(type, 1, null) * spot.c * (1 / (1 + 0.25 * count(type)));
+      if (type === GameConfig.TOWER_TYPES.SLUDGE) {
+        // Slowing is worth a share of the damage already covering that stretch
+        const near = towers
+          .filter(t => Math.hypot(t.x - spot.p.x, t.y - spot.p.y) < t.getRange())
+          .reduce((sum, t) => sum + this.towerDps(t), 0);
+        value = count(type) >= Math.floor(towers.length / 6) ? 0 : near * spot.c * 0.12;
+      }
+      options.push({ kind: 'build', type, spot: spot.p, cost: tm.getTowerCost(type), value });
     }
-    return options.filter(o => o.value > 0 && o.cost > 0);
+    return options;
+  }
+
+  /** The next upgrade of a tower, valued by the extra damage per pass it adds. */
+  private upgradeOption(t: Tower): SmartOption | null {
+    const level = t.getUpgradeLevel();
+    if (level >= t.getMaxUpgradeLevel() || t.isWrecked()) {
+      return null;
+    }
+    const p = { x: t.x, y: t.y };
+    const choosing = level + 1 === SPECIALTY_LEVEL;
+    const next = choosing ? pickSpecialty(t.getType()) : t.getSpecialty();
+    const gain =
+      effectiveDps(t.getType(), level + 1, next) *
+        this.coverage(p, statsAt(t.getType(), level + 1, next).range) -
+      this.towerDps(t) * this.coverage(p, t.getRange());
+    return {
+      kind: 'upgrade',
+      tower: t,
+      path: choosing ? next?.name : undefined,
+      cost: t.getUpgradeCost(),
+      value: t.getType() === GameConfig.TOWER_TYPES.SLUDGE ? gain + 5 : gain,
+    };
+  }
+
+  /** Every build and upgrade worth considering, best value per dollar first. */
+  private smartOptions(maxTowers: number): SmartOption[] {
+    const towers = this.towers();
+    const options = towers.length < maxTowers ? this.buildOptions(towers) : [];
+    for (const t of towers) {
+      const option = this.upgradeOption(t);
+      if (option) {
+        options.push(option);
+      }
+    }
+    return options
+      .filter(o => o.value > 0 && o.cost > 0)
+      .sort((a, b) => b.value / b.cost - a.value / a.cost);
+  }
+
+  /** Repairs the most damaged tower below 60% that we can afford. */
+  private async smartRepair(): Promise<'repaired' | 'failed' | 'none'> {
+    const gm = this.ctx.gameManager;
+    const economy = gm.getEconomyState();
+    const hurt = this.towers()
+      .filter(t => t.isWrecked() || t.getHealthPercentage() < 0.6)
+      .sort((a, b) => a.getHealthPercentage() - b.getHealthPercentage())
+      .find(t => economy.getRepairCost(t) <= gm.getMoney());
+    if (!hurt) {
+      return 'none';
+    }
+    return (await this.repairOne(hurt)) ? 'repaired' : 'failed';
+  }
+
+  /** The best affordable move, or null to save up for the best one. */
+  private smartChoice(maxTowers: number): SmartOption | null {
+    const money = this.ctx.gameManager.getMoney();
+    const ranked = this.smartOptions(maxTowers);
+    const best = ranked[0];
+    if (!best) {
+      return null;
+    }
+    if (best.cost <= money) {
+      return best;
+    }
+    const bar = (best.value / best.cost) * 0.6;
+    return ranked.find(o => o.cost <= money && o.value / o.cost >= bar) ?? null;
   }
 
   /** Spends like the balance sim's strong player: repair first, then the best value per dollar. */
   private async smartSpend(maxTowers: number): Promise<void> {
-    const gm = this.ctx.gameManager;
-    const economy = gm.getEconomyState();
     for (let i = 0; i < 4 && this.inPlay(); i++) {
-      const money = gm.getMoney();
-      const hurt = this.towers()
-        .filter(t => t.isWrecked() || t.getHealthPercentage() < 0.6)
-        .sort((a, b) => a.getHealthPercentage() - b.getHealthPercentage())
-        .find(t => economy.getRepairCost(t) <= money);
-      if (hurt) {
-        if (await this.repairOne(hurt)) {
-          continue;
-        }
-        break;
+      const repair = await this.smartRepair();
+      if (repair === 'repaired') {
+        continue;
       }
-      const ranked = this.smartOptions(maxTowers).sort(
-        (a, b) => b.value / b.cost - a.value / a.cost
-      );
-      const best = ranked[0];
-      if (!best) {
-        break;
-      }
-      const choice =
-        best.cost <= money
-          ? best
-          : ranked.find(o => o.cost <= money && o.value / o.cost >= (best.value / best.cost) * 0.6);
+      const choice = repair === 'none' ? this.smartChoice(maxTowers) : null;
       if (!choice) {
-        break; // save up for the best move
+        break;
       }
       const ok =
         choice.kind === 'build'
