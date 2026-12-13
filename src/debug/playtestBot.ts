@@ -279,7 +279,7 @@ export class PlaytestBot {
     const fs = this.frameStats();
     const lines = [
       `BOT ${this.done ? 'DONE' : 'RUNNING'} (${this.smart ? 'good-player' : 'simple'} builder) | ${this.status}`,
-      `NOW ${this.where()} money=${gm.getMoney()} lives=${gm.getLives()} towers=${gm.getTowerPlacementManager().getPlacedTowers().length} zombies=${gm.getZombieManager().getZombies().length} frame avg=${fs.avg}ms p95=${fs.p95}ms worst=${fs.worst}ms actions=${this.actionCount}${this.lastPlan ? ` plan=${this.lastPlan}` : ''}`,
+      `NOW ${this.where()} money=${gm.getMoney()} lives=${gm.getLives()} towers=${gm.getTowerPlacementManager().getPlacedTowers().length} zombies=${gm.getZombieManager().getZombies().length} frame avg=${fs.avg}ms p95=${fs.p95}ms worst=${fs.worst}ms actions=${this.actionCount} objs=${this.objectCounts()}${this.lastPlan ? ` plan=${this.lastPlan}` : ''}`,
       'RESULTS:',
       ...this.results.map(
         r =>
@@ -301,6 +301,28 @@ export class PlaytestBot {
 
   private render(): void {
     this.reportEl.textContent = this.reportText();
+  }
+
+  /** Display objects on stage, and the three biggest layers, to spot effects that pile up. */
+  private objectCounts(): string {
+    const count = (c: Container): number =>
+      1 + (c.children ?? []).reduce((n, ch) => n + count(ch as Container), 0);
+    const layers: { name: string; n: number }[] = [];
+    const walk = (c: Container, depth: number): void => {
+      for (const ch of c.children as Container[]) {
+        if (depth < 2 && ch.children?.length) {
+          layers.push({ name: ch.label || ch.constructor.name, n: count(ch) });
+          walk(ch, depth + 1);
+        }
+      }
+    };
+    walk(this.ctx.app.stage, 0);
+    const top = layers
+      .sort((a, b) => b.n - a.n)
+      .slice(1, 4)
+      .map(l => `${l.name}:${l.n}`)
+      .join(',');
+    return `${count(this.ctx.app.stage)}(${top})`;
   }
 
   private notedOnce = new Set<string>();
