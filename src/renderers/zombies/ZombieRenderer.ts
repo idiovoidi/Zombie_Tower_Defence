@@ -25,6 +25,8 @@ export interface IZombieRenderer {
   destroy(): void;
   reset(): void;
   showBurningEffect?(): void;
+  /** Elite ability tell: 'horde' = boss roars, 'raise' = necro tank lifts its arms. */
+  playAbility?(kind: 'horde' | 'raise'): void;
   stopBurningEffect?(): void;
   updateBurningEffect?(deltaTime: number): void;
   /** Gore burst + stump when a limb is lost while alive */

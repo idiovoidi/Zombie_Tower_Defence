@@ -39,6 +39,8 @@ export class TowerCombatManager implements ZombieSpatialQuery {
       towerType: tower.getType(),
       killed,
       overkill,
+      zombieX: zombie.position.x,
+      zombieY: zombie.position.y,
     });
 
     return killed;
@@ -189,6 +191,11 @@ export class TowerCombatManager implements ZombieSpatialQuery {
       );
     }
 
+    const mode = tower.getTargetMode();
+    if (mode !== 'closest') {
+      return this.findTargetByMode(towerPos.x, towerPos.y, range, mode);
+    }
+
     // Use spatial grid to query only nearby zombies (O(k) instead of O(n))
     // This reduces from checking ALL zombies to only zombies in nearby grid cells
     const closest = this.zombieGrid.queryClosest(
@@ -199,6 +206,25 @@ export class TowerCombatManager implements ZombieSpatialQuery {
     );
 
     return closest;
+  }
+
+  /** Pick by the tower's rule: furthest along the path ("first") or most health left. */
+  private findTargetByMode(
+    x: number,
+    y: number,
+    range: number,
+    mode: 'first' | 'strongest'
+  ): Zombie | null {
+    let best: Zombie | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const zombie of this.queryZombiesInRadius(x, y, range)) {
+      const score = mode === 'first' ? -zombie.getRemainingPathDistance() : zombie.getHealth();
+      if (score > bestScore) {
+        bestScore = score;
+        best = zombie;
+      }
+    }
+    return best;
   }
 
   private createTargetedProjectile(
@@ -235,6 +261,12 @@ export class TowerCombatManager implements ZombieSpatialQuery {
   private shootAtTarget(tower: Tower, target: Zombie): void {
     tower.shoot();
     tower.showShootingEffect();
+    this.eventBus.emit(GameEvents.TOWER_FIRED, {
+      type: tower.getType(),
+      upgradeLevel: tower.getUpgradeLevel(),
+      x: tower.position.x,
+      y: tower.position.y,
+    });
     this.applyTowerShootingVisuals(tower, target);
 
     if (!this.projectileManager) {

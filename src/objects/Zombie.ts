@@ -327,6 +327,37 @@ export class Zombie extends GameObject {
     };
   }
 
+  /** The rest of this zombie's path from where it is now (for zombies it summons to follow). */
+  protected getRemainingWaypoints(): Array<{ x: number; y: number }> {
+    const remaining = this.waypoints.slice(Math.max(0, this.currentWaypointIndex));
+    if (remaining.length > 0) {
+      return remaining.map(wp => ({ x: wp.x, y: wp.y }));
+    }
+    return [{ x: this.position.x, y: this.position.y }];
+  }
+
+  /** Play an elite ability tell (pose + particles) on the renderer, if it has one. */
+  protected playAbilityAnimation(kind: 'horde' | 'raise'): void {
+    this.renderer?.playAbility?.(kind);
+  }
+
+  /**
+   * How far this zombie still has to walk to reach the end of its path (px). Used to find the
+   * zombie furthest along ("first") whatever path or waypoint list it is on.
+   */
+  public getRemainingPathDistance(): number {
+    const wps = this.waypoints;
+    let i = this.currentWaypointIndex;
+    if (!wps || i >= wps.length) {
+      return 0;
+    }
+    let d = Math.hypot(wps[i].x - this.position.x, wps[i].y - this.position.y);
+    for (; i < wps.length - 1; i++) {
+      d += Math.hypot(wps[i + 1].x - wps[i].x, wps[i + 1].y - wps[i].y);
+    }
+    return d;
+  }
+
   private moveTowardsWaypoint(deltaTime: number): void {
     if (this.currentWaypointIndex >= this.waypoints.length) {
       return;

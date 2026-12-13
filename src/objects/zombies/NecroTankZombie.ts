@@ -1,5 +1,6 @@
 import { GameConfig } from '../../config/gameConfig';
 import { convertToTowerType, type TowerType } from '../../config/zombieResistances';
+import { EventBus, GameEvents } from '../../utils/EventBus';
 import { Zombie } from '../Zombie';
 
 /** Ability hooks provided by ZombieManager for corpse revival. */
@@ -205,7 +206,14 @@ export class NecroTankZombie extends Zombie {
     }
 
     const swarmCount = corpses.length + 1; // 1→2, 2→3, 3→4
-    const waypoints = this.getWaypointsCopy();
+    const waypoints = this.getRemainingWaypoints();
+    this.playAbilityAnimation('raise');
+    EventBus.getInstance().emit(GameEvents.ZOMBIE_ABILITY, {
+      kind: 'raise',
+      x: this.position.x,
+      y: this.position.y,
+      count: swarmCount,
+    });
 
     for (const corpse of corpses) {
       this.abilityContext.consumeCorpse(corpse.id);
@@ -217,20 +225,6 @@ export class NecroTankZombie extends Zombie {
       const jitterY = (Math.random() - 0.5) * 16;
       this.abilityContext.spawnSwarmAt(source.x + jitterX, source.y + jitterY, waypoints);
     }
-  }
-
-  private getWaypointsCopy(): Array<{ x: number; y: number }> {
-    const self = this as unknown as {
-      waypoints: Array<{ x: number; y: number }>;
-      currentWaypointIndex: number;
-    };
-    const start = Math.max(0, self.currentWaypointIndex ?? 0);
-    const remaining = self.waypoints?.slice(start) ?? [];
-    if (remaining.length > 0) {
-      return remaining.map(wp => ({ x: wp.x, y: wp.y }));
-    }
-    // Fallback: keep moving toward camp from current position
-    return [{ x: this.position.x, y: this.position.y }];
   }
 
   private static rollReviveInterval(): number {

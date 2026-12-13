@@ -76,6 +76,21 @@ describe('zombie joint poses', () => {
     expect(a.getMoveBlend()).toBe(0);
   });
 
+  it('throws both arms up for an ability, then lets them back down', () => {
+    const a = new ZombieAnimator('BOSS');
+    run(a, { speed: 20 }, 30);
+    const before = a.getCurrentFrame().joints.shoulderL;
+    a.castAbility();
+    run(a, { speed: 20 }, 15); // ~0.25 s in: fully up
+    expect(a.getAbilityBlend()).toBeGreaterThan(0.9);
+    const up = a.getCurrentFrame().joints;
+    expect(up.shoulderL).toBeGreaterThan(before + 1);
+    expect(up.shoulderR).toBeGreaterThan(1.5);
+    expect(up.headTilt).toBeLessThan(0);
+    run(a, { speed: 20 }, 60);
+    expect(a.getAbilityBlend()).toBe(0);
+  });
+
   it('flails the arms while burning and settles once the fire is out', () => {
     const calm = run(new ZombieAnimator('BASIC'), { speed: 25 }, 90);
     const a = new ZombieAnimator('BASIC');

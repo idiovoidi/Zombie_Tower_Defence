@@ -456,6 +456,11 @@ export class Projectile extends Container {
 
     // Apply splash damage to all zombies in radius (gameplay logic stays in Projectile)
     const explosionRadius = explosionEffect.getExplosionRadius();
+    EventBus.getInstance().emit(GameEvents.EXPLOSION, {
+      x: this.position.x,
+      y: this.position.y,
+      radius: explosionRadius,
+    });
     const zombiesInRadius = this.getZombiesInRadius(explosionRadius);
     for (const { zombie, distance } of zombiesInRadius) {
       // Damage falls off with distance (100% at center, 30% at edge)

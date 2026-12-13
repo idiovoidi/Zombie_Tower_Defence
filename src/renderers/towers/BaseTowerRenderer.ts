@@ -17,15 +17,13 @@ export abstract class BaseTowerRenderer implements ITowerRenderer {
    * Call this at the end of every renderShootingEffect implementation.
    */
   protected applyShootingEffect(barrel: Container, flash: Graphics): void {
+    // The kick-back itself is animated by the tower in game time; this only shows the flash
     barrel.addChild(flash);
-    const originalY = barrel.y;
-    barrel.y = 2;
     EffectCleanupManager.registerTimeout(
       setTimeout(() => {
         if (barrel && !barrel.destroyed) {
           barrel.removeChild(flash);
           flash.destroy();
-          barrel.y = originalY;
         }
       }, 100)
     );

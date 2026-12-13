@@ -49,6 +49,9 @@ export const GameEvents = {
   TOWER_ROTATION: 'combat:tower:rotation',
   FLAME_GROUND_HIT: 'combat:flame:ground:hit',
   SLUDGE_POOL_CREATED: 'combat:sludge:pool:created',
+  TOWER_FIRED: 'combat:tower:fired',
+  EXPLOSION: 'combat:explosion',
+  ZOMBIE_ABILITY: 'combat:zombie:ability',
 } as const;
 
 export type GameEventType = (typeof GameEvents)[keyof typeof GameEvents];
@@ -140,6 +143,12 @@ export type GameEventPayloadMap = {
   };
   [GameEvents.FLAME_GROUND_HIT]: { x: number; y: number; upgradeLevel: number };
   [GameEvents.SLUDGE_POOL_CREATED]: { pool: unknown };
+  /** A tower fired one shot (one per trigger pull, not per pellet). */
+  [GameEvents.TOWER_FIRED]: { type: string; upgradeLevel: number; x: number; y: number };
+  /** A grenade (or other blast) went off. */
+  [GameEvents.EXPLOSION]: { x: number; y: number; radius: number };
+  /** An elite zombie used an ability: the boss calls a horde, the necro tank raises corpses. */
+  [GameEvents.ZOMBIE_ABILITY]: { kind: 'horde' | 'raise'; x: number; y: number; count: number };
 };
 
 type EmitArgs<K extends GameEventType> = GameEventPayloadMap[K] extends undefined

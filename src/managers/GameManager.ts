@@ -18,6 +18,7 @@ import type { IStatTracker } from '../types/gameProviders';
 import { Camera } from '../utils/Camera';
 import { EffectCleanupManager } from '../utils/EffectCleanupManager';
 import { EventBus, GameEvents } from '../utils/EventBus';
+import { HitStop } from '../utils/HitStop';
 import { LogExporter } from '../utils/LogExporter';
 import { OptimizationValidator } from '../utils/OptimizationValidator';
 import { PerformanceMonitor } from '../utils/PerformanceMonitor';
@@ -25,6 +26,7 @@ import { ResourceCleanupManager } from '../utils/ResourceCleanupManager';
 import { TowerRangeVisualizer } from '../utils/TowerRangeVisualizer';
 import { VisualEffects } from '../utils/VisualEffects';
 import { AnalyticsState } from './AnalyticsState';
+import { SoundManager } from './audio/SoundManager';
 import { CAMP_UPGRADE_EFFECTS, CampUpgradeManager } from './CampUpgradeManager';
 import { EconomyState } from './EconomyState';
 import { trackFrameTelemetry } from './FrameTelemetry';
@@ -60,6 +62,8 @@ export class GameManager {
   private score: number;
 
   private readonly eventBus: EventBus;
+  private readonly soundManager: SoundManager;
+  private readonly hitStop = new HitStop();
   private readonly rangeVisualizer: TowerRangeVisualizer;
 
   private levelState!: LevelState;
@@ -98,6 +102,8 @@ export class GameManager {
 
     this.eventBus = deps.eventBus ?? EventBus.create();
     EventBus.setInstance(this.eventBus);
+    this.soundManager = new SoundManager(this.eventBus);
+    this.hitStop.bind(this.eventBus);
 
     this.towerManager = deps.towerManager ?? new TowerManager();
     TowerManager.setInstance(this.towerManager);
@@ -607,6 +613,15 @@ export class GameManager {
   }
 
   // Manager getters - delegate to contextual state objects
+  public getSoundManager(): SoundManager {
+    return this.soundManager;
+  }
+
+  /** Hit pause: the game loop scales game speed by its step() each frame. */
+  public getHitStop(): HitStop {
+    return this.hitStop;
+  }
+
   public getCampUpgradeManager(): CampUpgradeManager {
     return this.campUpgradeManager;
   }

@@ -61,14 +61,12 @@ describe('GrenadeRenderer', () => {
       expect(barrel.children.length).toBeGreaterThan(initialChildren);
     });
 
-    it('should apply recoil animation', () => {
+    it('leaves the barrel position to the tower (recoil runs in game time there)', () => {
       const originalY = barrel.y;
 
       renderer.renderShootingEffect(barrel, GameConfig.TOWER_TYPES.GRENADE, 1);
 
-      // Barrel should move down (recoil)
-      expect(barrel.y).toBe(2);
-      expect(barrel.y).not.toBe(originalY);
+      expect(barrel.y).toBe(originalY);
     });
 
     it('should create consistent effects across upgrade levels', () => {

@@ -181,6 +181,8 @@ const FLINCH_STIFFNESS = 320;
 const FLINCH_DAMPING = 14;
 /** Largest flinch the spring is allowed to reach (stacked hits saturate instead of folding the body). */
 const MAX_FLINCH = 1.1;
+/** How long an elite holds its ability pose (s). */
+const ABILITY_POSE_S = 0.9;
 /** How much each zombie's gait differs from its type's (+/- fraction), so a crowd isn't in lockstep. */
 const GAIT_VARIATION = 0.12;
 /** How quickly a zombie eases between standing and walking (per second): ~0.25 s, no snapping. */
@@ -267,6 +269,8 @@ export class ZombieAnimator {
   /** Hit flinch spring: 0 = at rest, ~1 = full jerk; velocity in units / s. */
   private flinch = 0;
   private flinchVel = 0;
+  /** Seconds left in an elite ability pose (boss roar / necro raise), 0 when not casting. */
+  private abilityTime = 0;
   /** +1 = last hit came from ahead (snaps back), -1 = from behind (shoved forward). */
   private flinchDir = 1;
   /** Small fixed difference between the two arms (rad), so the reach isn't mirror-perfect. */
@@ -357,6 +361,25 @@ export class ZombieAnimator {
     this.currentState = AnimationState.WALK;
     this.flinch = 0;
     this.flinchVel = 0;
+    this.abilityTime = 0;
+  }
+
+  /** Start the ability pose: arms thrown up, head back, chest out, held for a moment. */
+  castAbility(): void {
+    this.abilityTime = ABILITY_POSE_S;
+  }
+
+  /** How strongly the ability pose shows (0..1), for tests. */
+  getAbilityBlend(): number {
+    if (this.abilityTime <= 0) {
+      return 0;
+    }
+    const t = 1 - this.abilityTime / ABILITY_POSE_S;
+    // Snap up over the first 20%, hold, then ease back down over the last 35%
+    const rise = Math.min(1, t / 0.2);
+    const fall = Math.min(1, (1 - t) / 0.35);
+    const x = Math.min(rise, fall);
+    return x * x * (3 - 2 * x);
   }
 
   update(
@@ -415,6 +438,9 @@ export class ZombieAnimator {
     this.twitchValue += (this.twitchTarget - this.twitchValue) * approach(dt, TWITCH_EASE);
 
     this.updateFlinch(dt);
+    if (this.abilityTime > 0) {
+      this.abilityTime = Math.max(0, this.abilityTime - dt);
+    }
   }
 
   getCurrentFrame(): AnimationData {
@@ -424,6 +450,9 @@ export class ZombieAnimator {
     }
     if (this.burnBlend > 0) {
       this.applyBurnFlail(frame);
+    }
+    if (this.abilityTime > 0) {
+      this.applyAbilityPose(frame);
     }
     return frame;
   }
@@ -457,6 +486,23 @@ export class ZombieAnimator {
     j.headTilt += b * Math.sin(t * 2.1) * 0.3;
     j.headShift += b * Math.sin(t * 1.7 + 0.8) * 0.7;
     j.torsoLean += b * (Math.sin(t * 1.3) * 0.06 - 0.04);
+  }
+
+  /** Ability pose layered over whatever the body is doing: both arms up, head back, a shudder. */
+  private applyAbilityPose(frame: AnimationData): void {
+    const j = frame.joints;
+    const a = this.getAbilityBlend() * (1 - j.prone * 0.6);
+    const shake = Math.sin(this.animationTime * 38) * 0.05 * a;
+    if (this.limbs.leftArm) {
+      j.shoulderL += (2.3 - j.shoulderL) * a + shake;
+      j.elbowL += (0.35 - j.elbowL) * a;
+    }
+    if (this.limbs.rightArm) {
+      j.shoulderR += (2.3 - j.shoulderR) * a - shake;
+      j.elbowR += (0.35 - j.elbowR) * a;
+    }
+    j.headTilt += (-0.35 - j.headTilt) * a;
+    j.torsoLean += (-0.12 - j.torsoLean) * a;
   }
 
   /**

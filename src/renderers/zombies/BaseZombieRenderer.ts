@@ -864,6 +864,26 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     return this.container;
   }
 
+  /** Elite ability tell: the cast pose plus a burst (a decay cloud for the raise, a red spray for the roar). */
+  playAbility(kind: 'horde' | 'raise'): void {
+    this.animator.castAbility();
+    if (kind === 'raise') {
+      this.particles.emit(ParticleType.DECAY_CLOUD, 0, -4, {
+        count: 10,
+        velocity: 35,
+        lifetime: 1100,
+        size: 6,
+      });
+    } else {
+      this.particles.emit(ParticleType.BLOOD_MIST, 0, -14, {
+        count: 12,
+        velocity: 70,
+        lifetime: 600,
+        size: 3,
+      });
+    }
+  }
+
   /**
    * Show burning effect - emit fire particles from zombie
    */

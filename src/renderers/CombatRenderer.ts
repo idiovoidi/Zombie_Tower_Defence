@@ -231,6 +231,16 @@ export class CombatRenderer {
   }
 
   private onDamageDealt(data: DamageDealtEventData): void {
+    if (this.effectManager && data.zombieX !== undefined && data.zombieY !== undefined) {
+      this.effectManager.spawnDamageNumber(
+        data.zombieX,
+        data.zombieY,
+        data.damage,
+        data.towerType,
+        data.killed
+      );
+    }
+
     // Check for 100%+ overkill (overkill >= damage = zombie gibbed/exploded)
     // This creates satisfying "overkill" moments and prevents corpse spawning
     if (

@@ -6,6 +6,7 @@ import type { ZombieSpatialQuery } from '../../types/zombieSpatialQuery';
 import { lightingManager } from '../lighting/LightingManager';
 import { BulletTrail } from './BulletTrail';
 import { BurningGroundEffect } from './BurningGroundEffect';
+import { DamageNumbers } from './DamageNumbers';
 import { buildEffectStats, type EffectLimits, type EffectStats } from './EffectStats';
 import { ImpactFlash } from './ImpactFlash';
 import { MuzzleFlashLight } from './MuzzleFlashLight';
@@ -28,6 +29,7 @@ export class EffectManager {
   private impactFlashes: ImpactFlash[] = [];
   private scopeGlints: ScopeGlint[] = [];
   private burningGroundEffects: BurningGroundEffect[] = [];
+  private damageNumbers: DamageNumbers;
 
   // Zombie tracking for fire pool damage
   private zombies: Zombie[] = [];
@@ -55,6 +57,7 @@ export class EffectManager {
   constructor(container: PixiContainer) {
     this.container = container;
     this.transient = new TransientEffects(container);
+    this.damageNumbers = new DamageNumbers(container);
 
     // Initialize zombie tracking for fire effects
 
@@ -350,6 +353,17 @@ export class EffectManager {
   }
 
   /** Spawn a damage flash on a target container */
+  /** Floating number over a big hit (small hits are skipped). */
+  public spawnDamageNumber(
+    x: number,
+    y: number,
+    damage: number,
+    towerType: string,
+    killed: boolean
+  ): void {
+    this.damageNumbers.spawn(x, y, damage, towerType, killed);
+  }
+
   public spawnDamageFlash(target: PixiContainer, radius = 30): void {
     this.transient.spawnDamageFlash(target, radius);
   }
@@ -404,6 +418,7 @@ export class EffectManager {
   public update(deltaTime: number): void {
     // One lighting clock for the whole scene: fades point lights and advances day/night
     lightingManager.update(deltaTime);
+    this.damageNumbers.update(deltaTime);
 
     this.tickEffectCollection(
       this.shellCasings,
@@ -512,6 +527,7 @@ export class EffectManager {
     this.clearEffectCollection(this.burningGroundEffects, this.burningGroundPool, item =>
       item.destroy()
     );
+    this.damageNumbers.clear();
   }
 
   /**

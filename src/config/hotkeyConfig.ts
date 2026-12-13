@@ -91,6 +91,16 @@ export const GAME_HOTKEYS: Record<string, HotkeyBinding> = {
     description: 'Pause Game',
     category: 'game',
   },
+  SOUND: {
+    key: 'V',
+    description: 'Sound on / off',
+    category: 'game',
+  },
+  TARGET: {
+    key: 'T',
+    description: 'Change what the selected tower aims at',
+    category: 'game',
+  },
   HOME: {
     key: 'Home',
     description: 'Reset camera zoom/pan',

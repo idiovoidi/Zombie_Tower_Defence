@@ -22,6 +22,32 @@ import type { TowerRangeVisualizer } from '../utils/TowerRangeVisualizer';
 import { GameObject } from './GameObject';
 import type { ITower } from './Tower.interface';
 
+/** Which zombie in range a tower aims at: nearest, furthest along the path, or most health left. */
+/** How far (px) each tower's barrel kicks back when it fires, and how fast (per s) it settles. */
+const RECOIL: Record<string, { kick: number; settle: number }> = {
+  [GameConfig.TOWER_TYPES.SNIPER]: { kick: 4.5, settle: 9 },
+  [GameConfig.TOWER_TYPES.SHOTGUN]: { kick: 4, settle: 11 },
+  [GameConfig.TOWER_TYPES.GRENADE]: { kick: 3.5, settle: 10 },
+  [GameConfig.TOWER_TYPES.SLUDGE]: { kick: 2, settle: 12 },
+  [GameConfig.TOWER_TYPES.MACHINE_GUN]: { kick: 1.6, settle: 26 },
+  [GameConfig.TOWER_TYPES.FLAME]: { kick: 0.6, settle: 20 },
+};
+/** Body squash on the heavy hitters: the whole tower dips for a moment. */
+const BODY_PUNCH: Record<string, number> = {
+  [GameConfig.TOWER_TYPES.SNIPER]: 0.06,
+  [GameConfig.TOWER_TYPES.SHOTGUN]: 0.07,
+  [GameConfig.TOWER_TYPES.GRENADE]: 0.06,
+  [GameConfig.TOWER_TYPES.TESLA]: 0.05,
+};
+
+export type TargetMode = 'closest' | 'first' | 'strongest';
+const TARGET_MODES: readonly TargetMode[] = ['closest', 'first', 'strongest'];
+
+/** Short label for a target mode, as shown on the tower panel. */
+export function targetModeLabel(mode: TargetMode): string {
+  return mode === 'first' ? 'FIRST' : mode === 'strongest' ? 'STRONGEST' : 'CLOSEST';
+}
+
 export class Tower extends GameObject implements ITower, TowerEffects {
   private type: string;
   private damage = 0;
@@ -50,6 +76,10 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   private rangeVisualizer: TowerRangeVisualizer;
   private towerManager: TowerManager;
   private currentRotation = 0;
+  /** Barrel kick-back in px (game time), eased back to 0 after each shot. */
+  private recoil = 0;
+  /** Body squash amount (0 = rest), eased back after each heavy shot. */
+  private bodyPunch = 0;
 
   // Idle animation properties
   private idleTime = 0;
@@ -68,6 +98,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
   // EventBus for decoupled communication
   private eventBus: EventBus;
+
+  /** Which zombie in range this tower aims at. */
+  private targetMode: TargetMode = 'closest';
 
   // Dynamic effect properties (from TowerEffects interface)
   public selectionHighlight?: Graphics;
@@ -262,6 +295,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     this.updateIdleAnimation(deltaTime);
 
     this.updateShotGlow(deltaTime);
+    this.updateRecoil(deltaTime);
     this.updateAmbientGlow(deltaTime);
     this.updateEnvironmentGlow();
 
@@ -431,6 +465,49 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   public showShootingEffect(): void {
     this.renderer.renderShootingEffect(this.barrel, this.type, this.upgradeLevel);
     this.shotGlowAgeMs = 0;
+    this.recoil = RECOIL[this.type]?.kick ?? 0;
+    this.bodyPunch = BODY_PUNCH[this.type] ?? 0;
+    this.applyRecoil();
+  }
+
+  /** Current barrel kick-back (px), for tests. */
+  public getRecoil(): number {
+    return this.recoil;
+  }
+
+  /** Ease the kick and the body squash back to rest (game time, so it pauses with the game). */
+  private updateRecoil(deltaTime: number): void {
+    if (this.recoil === 0 && this.bodyPunch === 0) {
+      return;
+    }
+    const dt = deltaTime / 1000;
+    const settle = RECOIL[this.type]?.settle ?? 15;
+    this.recoil *= Math.exp(-settle * dt);
+    this.bodyPunch *= Math.exp(-14 * dt);
+    if (this.recoil < 0.05) {
+      this.recoil = 0;
+    }
+    if (this.bodyPunch < 0.002) {
+      this.bodyPunch = 0;
+    }
+    this.applyRecoil();
+  }
+
+  /**
+   * Push the barrel back along its own axis (its local forward is +Y, so backwards in the tower's
+   * space is (sin r, -cos r)) and squash the body. Runs after anything that resets the barrel.
+   */
+  private applyRecoil(): void {
+    if (this.recoil > 0) {
+      const r = this.barrel.rotation;
+      this.barrel.x = Math.sin(r) * this.recoil;
+      this.barrel.y = -Math.cos(r) * this.recoil;
+    } else if (this.gameClock - this.lastShootTime < 2000) {
+      // Settled while still in combat: idle animations aren't running, so rest at the pivot
+      this.barrel.x = 0;
+      this.barrel.y = 0;
+    }
+    this.visual.scale.set(1 + this.bodyPunch * 0.6, 1 - this.bodyPunch);
   }
 
   // Show tower range visualization
@@ -584,6 +661,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     this.idleScanAngle = 0;
     this.barrel.x = 0;
     this.barrel.y = 0;
+    if (this.recoil > 0) {
+      this.applyRecoil();
+    }
   }
 
   // Get projectile spawn position (at barrel tip)
@@ -600,6 +680,21 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     const spawnY = this.position.y + Math.sin(angle) * barrelLength;
 
     return { x: spawnX, y: spawnY };
+  }
+
+  public getTargetMode(): TargetMode {
+    return this.targetMode;
+  }
+
+  public setTargetMode(mode: TargetMode): void {
+    this.targetMode = mode;
+  }
+
+  /** Step to the next aiming rule (closest, first, strongest) and return it. */
+  public cycleTargetMode(): TargetMode {
+    const i = TARGET_MODES.indexOf(this.targetMode);
+    this.targetMode = TARGET_MODES[(i + 1) % TARGET_MODES.length];
+    return this.targetMode;
   }
 
   // Get projectile type for this tower - use config to eliminate switch

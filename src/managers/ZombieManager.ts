@@ -3,6 +3,7 @@ import type { HealthComponent } from '../components/HealthComponent';
 import { GameConfig } from '../config/gameConfig';
 import type { Zombie } from '../objects/Zombie';
 import { ZombieFactory } from '../objects/ZombieFactory';
+import { BossZombie } from '../objects/zombies/BossZombie';
 import { NecroTankZombie } from '../objects/zombies/NecroTankZombie';
 import type { HasWaypoints } from '../types/zombie-waypoints';
 import { BloodParticleSystem } from '../utils/BloodParticleSystem';
@@ -52,7 +53,7 @@ export class ZombieManager {
         if (z.parent) z.parent.removeChild(z);
         z.removeAllListeners('zombieDeath');
         z.removeAllListeners('zombieCorpse');
-        if (z instanceof NecroTankZombie) {
+        if (z instanceof NecroTankZombie || z instanceof BossZombie) {
           z.setAbilityContext(null);
         }
       },
@@ -243,6 +244,14 @@ export class ZombieManager {
         findCorpsesNear: (cx, cy, radius, limit) =>
           this.corpseManager.findCorpsesNear(cx, cy, radius, limit),
         consumeCorpse: id => this.corpseManager.consumeCorpse(id),
+        spawnSwarmAt: (sx, sy, pathWaypoints) => {
+          this.spawnZombieAt(GameConfig.ZOMBIE_TYPES.SWARM, sx, sy, pathWaypoints);
+        },
+      });
+    }
+
+    if (zombie instanceof BossZombie) {
+      zombie.setAbilityContext({
         spawnSwarmAt: (sx, sy, pathWaypoints) => {
           this.spawnZombieAt(GameConfig.ZOMBIE_TYPES.SWARM, sx, sy, pathWaypoints);
         },

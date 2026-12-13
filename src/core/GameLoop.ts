@@ -41,7 +41,10 @@ export function startGameLoop(
       DebugConstants.ENABLED && DebugConstants.GAME_SPEED_MULTIPLIER > 0
         ? DebugConstants.GAME_SPEED_MULTIPLIER
         : 1;
-    const timeMultiplier = timeControlManager.getTimeMultiplier() * debugSpeed;
+    const baseMultiplier = timeControlManager.getTimeMultiplier() * debugSpeed;
+    // Hit pause runs on real time and only while the game is actually running
+    const timeMultiplier =
+      baseMultiplier > 0 ? baseMultiplier * gameManager.getHitStop().step(deltaTime) : 0;
     const scaledDeltaTime = deltaTime * timeMultiplier;
 
     gameManager.getAIPlayerManager().update(deltaTime / 1000);

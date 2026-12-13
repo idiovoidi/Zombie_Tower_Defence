@@ -122,6 +122,16 @@ export function bindKeyboardInput(
       if ((key === 'p' || key === GAME_HOTKEYS['P'].key) && isPlaying) {
         timeControlManager.togglePause();
       }
+
+      if (key.toLowerCase() === 'v' && !event.ctrlKey && !event.metaKey) {
+        gameManager.getSoundManager().toggleMute();
+        return;
+      }
+
+      if (key.toLowerCase() === 't' && isPlaying && !event.ctrlKey && !event.metaKey) {
+        const tower = gameManager.getTowerPlacementManager().getSelectedTower();
+        tower?.cycleTargetMode();
+      }
     });
   });
 }

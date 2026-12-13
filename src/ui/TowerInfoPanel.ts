@@ -2,7 +2,7 @@ import { type Container, type Graphics, Text } from 'pixi.js';
 import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../config/uiTheme';
 import type { EconomyState } from '../managers/EconomyState';
 import { TowerManager } from '../managers/TowerManager';
-import type { Tower } from '../objects/Tower';
+import { type Tower, targetModeLabel } from '../objects/Tower';
 import { MetalUI } from './theme/MetalUI';
 import { buildStandardPreview, previewStat } from './towerUpgradePreview';
 import { UIComponent } from './UIComponent';
@@ -13,6 +13,7 @@ export class TowerInfoPanel extends UIComponent {
   private economyState: EconomyState | null = null;
   private upgradeButton!: Container & { labelText: Text; frame: Graphics };
   private sellButton!: Container & { labelText: Text; frame: Graphics };
+  private targetButton!: Container & { labelText: Text; frame: Graphics };
   private infoText!: Text;
   private statsText!: Text;
   private previewText!: Text;
@@ -85,26 +86,41 @@ export class TowerInfoPanel extends UIComponent {
     this.previewText.position.set(width - 14, 110);
     this.addChild(this.previewText);
 
+    // Aiming rule: one tap steps closest -> first -> strongest (T does the same)
+    this.targetButton = MetalUI.createMetalButton({
+      label: 'AIM: CLOSEST',
+      variant: 'alert',
+      width: width - 28,
+      height: 28,
+      fontSize: 12,
+      onClick: () => {
+        this.selectedTower?.cycleTargetMode();
+        this.updateInfo();
+      },
+    });
+    this.targetButton.position.set(14, 192);
+    this.addChild(this.targetButton);
+
     this.upgradeButton = MetalUI.createMetalButton({
       label: 'UPGRADE',
       variant: 'ready',
       width: width - 28,
-      height: 40,
+      height: 34,
       fontSize: 14,
       onClick: () => this.onUpgradeCallback?.(),
     });
-    this.upgradeButton.position.set(14, 200);
+    this.upgradeButton.position.set(14, 224);
     this.addChild(this.upgradeButton);
 
     this.sellButton = MetalUI.createMetalButton({
       label: 'SELL',
       variant: 'danger',
       width: width - 28,
-      height: 40,
+      height: 34,
       fontSize: 14,
       onClick: () => this.onSellCallback?.(),
     });
-    this.sellButton.position.set(14, 248);
+    this.sellButton.position.set(14, 262);
     this.addChild(this.sellButton);
   }
 
@@ -150,6 +166,11 @@ export class TowerInfoPanel extends UIComponent {
     }
 
     this.updatePreview(type, level, { damage, range, fireRate });
+
+    const aimNext = `AIM: ${targetModeLabel(this.selectedTower.getTargetMode())}  [T]`;
+    if (this.targetButton.labelText.text !== aimNext) {
+      this.targetButton.labelText.text = aimNext;
+    }
 
     const upgradeCost = this.economyState
       ? this.economyState.getUpgradeCost(this.selectedTower)
