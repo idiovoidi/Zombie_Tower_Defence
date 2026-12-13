@@ -1,6 +1,7 @@
 import type { Graphics } from 'pixi.js';
-import { COLORS, FOG } from '../../config/visualConstants';
+import { COLORS, FOG, GRAVEYARD_DETAILS } from '../../config/visualConstants';
 import { createSeededRandom } from '../../utils/seededRandom';
+import { getGraveyardLightPoints } from '../map/GravestoneRenderer';
 
 type FogLayer = 'deep' | 'mid' | 'upper';
 
@@ -34,6 +35,7 @@ export class FogRenderer {
   private fogContainer: Graphics;
   private fogParticles: FogParticle[] = [];
   private fogTime = 0;
+  private lights = getGraveyardLightPoints();
   private graveyardBounds: { x: number; y: number; width: number; height: number };
 
   constructor(fogContainer: Graphics) {
@@ -229,6 +231,30 @@ export class FogRenderer {
         this.drawSoftFog(particle);
       }
     }
+
+    // Candle and lantern flames shine through the fog
+    this.drawFlames();
+  }
+
+  private drawFlames(): void {
+    const t = this.fogTime;
+    this.lights.forEach((light, i) => {
+      const flicker =
+        0.75 + Math.sin(t * 9.1 + i * 1.7) * 0.12 + Math.sin(t * 23.3 + i * 4.1) * 0.08;
+      const sway = Math.sin(t * 5.3 + i * 2.3) * 0.5;
+      this.fogContainer
+        .circle(light.x, light.y, 9 * flicker)
+        .fill({ color: GRAVEYARD_DETAILS.FLAME_GLOW_COLOR, alpha: 0.07 * flicker });
+      this.fogContainer
+        .circle(light.x, light.y, 4.5 * flicker)
+        .fill({ color: GRAVEYARD_DETAILS.FLAME_GLOW_COLOR, alpha: 0.14 * flicker });
+      this.fogContainer
+        .ellipse(light.x + sway * 0.4, light.y - 0.6, 1.2, 2 * flicker)
+        .fill({ color: GRAVEYARD_DETAILS.FLAME_COLOR, alpha: 0.95 });
+      this.fogContainer
+        .ellipse(light.x + sway * 0.2, light.y, 0.6, 1)
+        .fill({ color: GRAVEYARD_DETAILS.FLAME_CORE_COLOR, alpha: 1 });
+    });
   }
 
   private drawSoftFog(particle: FogParticle): void {

@@ -230,10 +230,10 @@ export const COLORS = {
   SURVIVOR_RIFLE: 0x2a2a2a,
   SURVIVOR_ARMBAND: 0xcc0000,
 
-  // Fog colors - cold green-gray banks
-  FOG_DEEP: 0x5a6a5a,
-  FOG_MID: 0x8a9a88,
-  FOG_UPPER: 0xb8c8b8,
+  // Fog colors - cold blue-gray banks, so stones keep their colour under them
+  FOG_DEEP: 0x56606a,
+  FOG_MID: 0x8a949e,
+  FOG_UPPER: 0xb8c2ca,
   FOG_LOWER: 0x7a8a78,
 
   // Animated decal colors
@@ -493,7 +493,7 @@ export const GRAVEYARD_DETAILS = {
   STAINS_COLOR: 0x1a1a1a,
 
   // Ground
-  GROUND_COLOR: 0x1a2a1a,
+  GROUND_COLOR: 0x1c2319,
 
   // Fence (wrought iron with spiked bars)
   FENCE_THICKNESS: 4,
@@ -564,6 +564,15 @@ export const GRAVEYARD_DETAILS = {
   MONUMENT_BASE_BORDER_COLOR: 0x4a4a4a,
   SHADOW_COLOR: 0x000000,
   SHADOW_ALPHA: 0.3,
+  MONUMENT_SIZE: 17,
+  LICHEN_COLOR: 0xa8ac78,
+  MOSS_COLOR: 0x4a5e34,
+  FLOWER_COLOR: 0x8a3a4a,
+
+  // Flickering candle and lantern light
+  FLAME_COLOR: 0xffd27a,
+  FLAME_CORE_COLOR: 0xfff4d0,
+  FLAME_GLOW_COLOR: 0xffa040,
 
   // Dead trees
   DEAD_TREE_TRUNK_COLOR: 0x4a3a2a,
@@ -614,7 +623,7 @@ export const FOG = {
   MID_MIN_SPEED: 0.22,
   MID_MAX_SPEED: 0.45,
   MID_MIN_ALPHA: 0.08,
-  MID_MAX_ALPHA: 0.16,
+  MID_MAX_ALPHA: 0.13,
   MID_DRIFT: 18,
 
   // Upper wisps (lighter, faster)
@@ -628,7 +637,7 @@ export const FOG = {
   UPPER_MIN_SPEED: 0.35,
   UPPER_MAX_SPEED: 0.7,
   UPPER_MIN_ALPHA: 0.06,
-  UPPER_MAX_ALPHA: 0.13,
+  UPPER_MAX_ALPHA: 0.11,
   UPPER_DRIFT: 24,
 
   // Soft spill outside graveyard bounds

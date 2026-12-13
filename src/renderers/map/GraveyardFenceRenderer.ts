@@ -193,6 +193,24 @@ export class GraveyardFenceRenderer {
     drawPillar(gateX - GRAVEYARD_DETAILS.GATE_PILLAR_WIDTH);
     drawPillar(gateX + gateWidth);
 
+    // Iron lanterns on the pillar caps (their flames flicker in the fog layer)
+    const drawLantern = (cx: number) => {
+      const top = gateY - 14;
+      this.graphics
+        .moveTo(cx - 4, top + 3)
+        .lineTo(cx, top)
+        .lineTo(cx + 4, top + 3)
+        .closePath()
+        .fill(0x2a2620);
+      this.graphics.rect(cx - 3, top + 3, 6, 7).fill({ color: 0x5a4220, alpha: 0.95 });
+      this.graphics.rect(cx - 2, top + 4, 4, 5).fill({ color: 0xc89040, alpha: 0.55 });
+      this.graphics.rect(cx - 0.5, top + 3, 1, 7).fill(0x2a2620);
+      this.graphics.rect(cx - 3, top + 3, 6, 7).stroke({ width: 1, color: 0x1e1a16 });
+      this.graphics.rect(cx - 3.5, top + 10, 7, 1.5).fill(0x2a2620);
+    };
+    drawLantern(gateX - GRAVEYARD_DETAILS.GATE_PILLAR_WIDTH / 2);
+    drawLantern(gateX + gateWidth + GRAVEYARD_DETAILS.GATE_PILLAR_WIDTH / 2);
+
     this.renderSkull(gateX - 4, gateY + 8);
     this.renderSkull(gateX + gateWidth + 4, gateY + 8);
 

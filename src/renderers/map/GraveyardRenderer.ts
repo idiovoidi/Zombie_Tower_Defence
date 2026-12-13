@@ -4,6 +4,9 @@ import { createSeededRandom } from '../../utils/seededRandom';
 import { GravestoneRenderer } from './GravestoneRenderer';
 import { GraveyardFenceRenderer } from './GraveyardFenceRenderer';
 
+/** Weathered greys for the flagstones of the path out to the gate. */
+const FLAGSTONE_TONES = [0x4a473f, 0x3f3d36, 0x55524a];
+
 /** Open graves the zombies climb out of, relative to the graveyard origin (pit centres). */
 const PITS = [
   { x: 38, y: 122 },
@@ -60,6 +63,7 @@ export class GraveyardRenderer {
     this.renderGraveyardGround();
     this.renderInnerPath();
     this.renderDeadGrassPatches();
+    this.renderGrassTufts();
     this.renderBonesAndDebris();
     this.renderDarkStains();
     this.fence.render(this.rand);
@@ -75,14 +79,27 @@ export class GraveyardRenderer {
       .rect(this.graveyardX, this.graveyardY, this.graveyardWidth, this.graveyardHeight)
       .fill({ color: GRAVEYARD_DETAILS.GROUND_COLOR });
 
-    // Subtle soil mottling for depth
+    // Soil mottling for depth: dark damp hollows and paler, mossier rises
     for (let i = 0; i < 18; i++) {
       const x = this.graveyardX + 8 + this.rand() * (this.graveyardWidth - 16);
       const y = this.graveyardY + 8 + this.rand() * (this.graveyardHeight - 16);
       this.graphics
         .ellipse(x, y, 10 + this.rand() * 16, 6 + this.rand() * 10)
-        .fill({ color: 0x152015, alpha: 0.35 + this.rand() * 0.25 });
+        .fill({ color: 0x12170f, alpha: 0.35 + this.rand() * 0.25 });
     }
+    for (let i = 0; i < 12; i++) {
+      const x = this.graveyardX + 10 + this.rand() * (this.graveyardWidth - 20);
+      const y = this.graveyardY + 10 + this.rand() * (this.graveyardHeight - 20);
+      this.graphics
+        .ellipse(x, y, 8 + this.rand() * 12, 4 + this.rand() * 7)
+        .fill({ color: 0x2c3423, alpha: 0.3 + this.rand() * 0.2 });
+    }
+    // Darker, damper ground along the fence line
+    const edge = 10;
+    const { graveyardX: gx, graveyardY: gy, graveyardWidth: gw, graveyardHeight: gh } = this;
+    this.graphics.rect(gx, gy, gw, edge).fill({ color: 0x0c0f0a, alpha: 0.3 });
+    this.graphics.rect(gx, gy + gh - edge, gw, edge).fill({ color: 0x0c0f0a, alpha: 0.3 });
+    this.graphics.rect(gx, gy + edge, edge, gh - edge * 2).fill({ color: 0x0c0f0a, alpha: 0.3 });
   }
 
   private renderInnerPath(): void {
@@ -94,16 +111,70 @@ export class GraveyardRenderer {
     this.graphics
       .rect(startX, pathY, len, pathH)
       .fill({ color: GRAVEYARD_DETAILS.PATH_COLOR, alpha: 0.6 });
+
+    // Old flagstones, worn, sunk and some missing, laid in two staggered courses
+    const courses = [pathY + 1.5, pathY + pathH / 2 + 0.5];
+    courses.forEach((cy, row) => {
+      let x = startX + 2 + (row === 1 ? 5 : 0);
+      while (x < startX + len - 6) {
+        const w = 8 + this.rand() * 5;
+        const h = pathH / 2 - 2;
+        const missing = this.rand() < 0.14;
+        if (!missing) {
+          const color = FLAGSTONE_TONES[Math.floor(this.rand() * FLAGSTONE_TONES.length)];
+          this.graphics
+            .roundRect(x + 0.6, cy + 0.6, w - 1, h, 1.5)
+            .fill({ color: 0x0e0c08, alpha: 0.55 });
+          this.graphics.roundRect(x, cy, w - 1, h, 1.5).fill({ color, alpha: 0.9 });
+          this.graphics.rect(x + 1, cy + 0.5, w - 3, 1).fill({ color: 0x77736a, alpha: 0.35 });
+          if (this.rand() < 0.35) {
+            this.graphics
+              .circle(x + 2 + this.rand() * (w - 5), cy + 2 + this.rand() * (h - 4), 1)
+              .fill({ color: GRAVEYARD_DETAILS.MOSS_COLOR, alpha: 0.7 });
+          }
+        }
+        x += w + 1;
+      }
+    });
+
     this.graphics
       .rect(startX, pathY - 2, len, 2)
       .fill({ color: GRAVEYARD_DETAILS.PATH_EDGE_COLOR, alpha: 0.45 });
     this.graphics
       .rect(startX, pathY + pathH, len, 2)
       .fill({ color: GRAVEYARD_DETAILS.PATH_EDGE_COLOR, alpha: 0.45 });
-    for (let i = 0; i < 6; i++) {
-      this.graphics
-        .ellipse(startX + 10 + i * 14 + this.rand() * 4, pathY + 5 + this.rand() * 12, 3, 2)
-        .fill({ color: 0x1a1208, alpha: 0.3 });
+  }
+
+  private renderGrassTufts(): void {
+    // Rough tufts along the fence and in the gaps between plots
+    for (let i = 0; i < 46; i++) {
+      const alongEdge = i < 22;
+      let x: number;
+      let y: number;
+      if (alongEdge) {
+        const side = i % 3;
+        if (side === 0) {
+          x = this.graveyardX + 14 + this.rand() * 6;
+          y = this.graveyardY + 18 + this.rand() * (this.graveyardHeight - 36);
+        } else {
+          x = this.graveyardX + 16 + this.rand() * (this.graveyardWidth - 30);
+          y =
+            side === 1
+              ? this.graveyardY + 18 + this.rand() * 4
+              : this.graveyardY + this.graveyardHeight - 18 - this.rand() * 4;
+        }
+      } else {
+        x = this.graveyardX + 14 + this.rand() * (this.graveyardWidth - 28);
+        y = this.graveyardY + 16 + this.rand() * (this.graveyardHeight - 32);
+      }
+      const color = this.rand() < 0.5 ? 0x3d4a2c : 0x55603a;
+      const scale = 0.8 + this.rand() * 0.6;
+      for (let b = -1; b <= 1; b++) {
+        this.graphics
+          .moveTo(x + b * 1.4 * scale, y)
+          .lineTo(x + b * 2.8 * scale + (this.rand() - 0.5), y - (3 + this.rand() * 3) * scale)
+          .stroke({ width: 1, color, alpha: 0.8 });
+      }
     }
   }
 
@@ -301,9 +372,11 @@ export class GraveyardRenderer {
   }
 
   private renderEerieGlow(): void {
+    // A sickly light seeps up only around the open graves, so the stones keep their colour
     for (let i = 0; i < GRAVEYARD_DETAILS.GLOW_SPOT_COUNT; i++) {
-      const glowX = this.graveyardX + 10 + this.rand() * (this.graveyardWidth - 20);
-      const glowY = this.graveyardY + 10 + this.rand() * (this.graveyardHeight - 20);
+      const pit = PITS[i % PITS.length];
+      const glowX = this.graveyardX + pit.x + (this.rand() - 0.5) * 24;
+      const glowY = this.graveyardY + pit.y + (this.rand() - 0.5) * 16;
       const size =
         GRAVEYARD_DETAILS.GLOW_MIN_SIZE +
         this.rand() * (GRAVEYARD_DETAILS.GLOW_MAX_SIZE - GRAVEYARD_DETAILS.GLOW_MIN_SIZE);
