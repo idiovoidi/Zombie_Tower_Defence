@@ -342,6 +342,27 @@ export class PlaytestBot {
     await sleep(60);
   }
 
+  /** What the game's own hit test finds at a global point (for notes when a click misses). */
+  private describeHit(gx: number, gy: number): string {
+    try {
+      const hit = this.ctx.app.renderer.events.rootBoundary.hitTest(gx, gy) as Container | null;
+      if (!hit) {
+        return 'nothing';
+      }
+      const texts = allTexts(hit)
+        .map(t => t.text)
+        .slice(0, 3)
+        .join('/');
+      const chain: string[] = [];
+      for (let n: Container | null = hit; n && chain.length < 4; n = n.parent) {
+        chain.push(n.label || n.constructor.name);
+      }
+      return `${chain.join('<')}${texts ? ` "${texts}"` : ''}`;
+    } catch (err) {
+      return `hitTest failed: ${String(err)}`;
+    }
+  }
+
   private async clickObject(obj: Container): Promise<void> {
     const b = obj.getBounds();
     await this.clickGlobal(b.x + b.width / 2, b.y + b.height / 2);
@@ -492,7 +513,14 @@ export class PlaytestBot {
     for (const [index, known] of this.shopTypeByIndex) {
       if (known === type && buttons[index]) {
         await this.clickObject(buttons[index]);
-        return shop.getSelectedTowerType() === type;
+        if (shop.getSelectedTowerType() === type) {
+          return true;
+        }
+        const b = buttons[index].getBounds();
+        this.note(
+          `shop button for ${type} did not select it; hit ${this.describeHit(b.x + b.width / 2, b.y + b.height / 2)}; shop has ${shop.getSelectedTowerType()}`
+        );
+        return false;
       }
     }
     for (let i = 0; i < buttons.length; i++) {
@@ -508,7 +536,7 @@ export class PlaytestBot {
         return true;
       }
       if (picked) {
-        await this.key('Escape', 'Escape');
+        await this.cancelPlacement();
       }
     }
     return false;
@@ -547,8 +575,7 @@ export class PlaytestBot {
     const before = this.towers().length;
     const selected = await this.selectInShop(type);
     if (!selected) {
-      this.note(`shop click did not select ${type}`);
-      await this.key('Escape', 'Escape');
+      await this.cancelPlacement();
       return false;
     }
     const g = this.worldToGlobal(spot.x, spot.y);
@@ -584,19 +611,39 @@ export class PlaytestBot {
       return true;
     }
     this.placementFailures++;
+    if (this.placementFailures <= 3) {
+      this.note(
+        `placing ${type} at ${spot.x},${spot.y} did nothing; placing=${this.ctx.gameManager.getTowerPlacementManager().isInPlacementMode()} hit ${this.describeHit(g.x, g.y)}`
+      );
+    }
     // Drop the spot so we don't retry it
     const spots = this.candidateSpots();
     const idx = spots.findIndex(s => s.x === spot.x && s.y === spot.y);
     if (idx >= 0) {
       spots.splice(idx, 1);
     }
-    if (this.ctx.gameManager.getTowerPlacementManager().isInPlacementMode()) {
-      await this.key('Escape', 'Escape');
-    }
+    await this.cancelPlacement();
     if (this.placementFailures === 5) {
       this.note(`5 placement clicks in a row placed nothing (last ${spot.x},${spot.y} ${type})`);
     }
     return false;
+  }
+
+  /** Right-click cancels a placement, like a player would. */
+  private async cancelPlacement(): Promise<void> {
+    const pm = this.ctx.gameManager.getTowerPlacementManager();
+    if (!pm.isInPlacementMode()) {
+      return;
+    }
+    const seg = this.ctx.gameManager.getMapManager().getPathSegments()[0];
+    const g = seg
+      ? this.worldToGlobal((seg.a.x + seg.b.x) / 2, (seg.a.y + seg.b.y) / 2)
+      : this.ctx.app.stage.toGlobal({ x: 500, y: 300 });
+    await this.clickGlobal(g.x, g.y, 2);
+    if (pm.isInPlacementMode()) {
+      this.note('right-click did not cancel tower placement');
+      await this.key('Escape', 'Escape');
+    }
   }
 
   private async selectTower(tower: Tower): Promise<boolean> {
@@ -759,6 +806,27 @@ export class PlaytestBot {
     await this.key(symbols[n - 1], `Digit${n}`, { shiftKey: true });
   }
 
+  /** Right-click on an open spot while placing should only cancel, never build. */
+  private async exerciseRightClickCancel(): Promise<void> {
+    const spot = this.nextFreeSpot();
+    if (!spot || !(await this.selectInShop(GameConfig.TOWER_TYPES.MACHINE_GUN))) {
+      this.note('right-click test skipped');
+      return;
+    }
+    const before = this.towers().length;
+    const g = this.worldToGlobal(spot.x, spot.y);
+    await this.clickGlobal(g.x, g.y, 2);
+    const placing = this.ctx.gameManager.getTowerPlacementManager().isInPlacementMode();
+    if (this.towers().length > before) {
+      this.note(`BUG: right-click to cancel placement built a tower at ${spot.x},${spot.y}`);
+    } else if (placing) {
+      this.note('right-click did not cancel placement');
+    } else {
+      this.note('right-click cancel ok');
+    }
+    await this.cancelPlacement();
+  }
+
   private async exerciseSettings(): Promise<void> {
     // Settings from the speed bar (OPT), then H to close and reopen, then the CLOSE button
     if (!(await this.clickButton(/^OPT$/))) {
@@ -816,6 +884,7 @@ export class PlaytestBot {
     await this.setSpeed();
     if (this.results.length === 0) {
       await this.exerciseSettings();
+      await this.exerciseRightClickCancel();
     }
 
     const cap =
