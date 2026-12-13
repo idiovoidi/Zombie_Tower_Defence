@@ -25,6 +25,7 @@ import { PerformanceMonitor } from '../utils/PerformanceMonitor';
 import { ResourceCleanupManager } from '../utils/ResourceCleanupManager';
 import { TowerRangeVisualizer } from '../utils/TowerRangeVisualizer';
 import { VisualEffects } from '../utils/VisualEffects';
+import { ZombieStats } from '../utils/ZombieStats';
 import { AnalyticsState } from './AnalyticsState';
 import { SoundManager } from './audio/SoundManager';
 import { CAMP_UPGRADE_EFFECTS, CampUpgradeManager } from './CampUpgradeManager';
@@ -284,6 +285,7 @@ export class GameManager {
   /** Shared start-of-run reset: clears state, restarts analytics and the wave counter. */
   private resetRunState(): void {
     this.waveManager.setBaseDifficulty(1);
+    ZombieStats.setWaveHealthGrowth(WaveManager.healthGrowthPerWave('Normal'));
     // Every run starts in the morning, whatever time the last one ended
     lightingManager.restartDay();
     this.clearGameState();
@@ -345,6 +347,9 @@ export class GameManager {
 
     this.resetRunState();
     this.waveManager.setBaseDifficulty(WaveManager.DIFFICULTY_SCALE[level.difficulty] ?? 1);
+    ZombieStats.setWaveHealthGrowth(
+      WaveManager.healthGrowthPerWave(level.difficulty, level.totalWaves)
+    );
 
     if (!DebugConstants.ENABLED) {
       this.economyState.reset(level.startingMoney);

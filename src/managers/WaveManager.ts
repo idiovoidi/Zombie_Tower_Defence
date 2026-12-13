@@ -37,6 +37,35 @@ export class WaveManager {
     Nightmare: 1.2,
   };
 
+  /**
+   * Level difficulty -> how many times tougher zombies are on a level's final wave than on its
+   * first. Without this, health barely grew while kill money did, so a built-up defence won every
+   * level with nothing leaking (tests/CampaignBalanceSim.test.ts). Tuned with that simulator: a
+   * strong player wins every level, a lighter defence struggles from Hard up. Nightmare sits a
+   * little under Hard because those levels already bring bigger hordes, less money and more waves.
+   */
+  public static readonly FINAL_WAVE_TOUGHNESS: Readonly<
+    Record<'Easy' | 'Normal' | 'Hard' | 'Nightmare', number>
+  > = {
+    Easy: 2,
+    Normal: 3,
+    Hard: 3.5,
+    Nightmare: 3.2,
+  };
+
+  /** Endless levels grow as if they were this long. */
+  private static readonly ENDLESS_REFERENCE_WAVES = 22;
+
+  /** Extra zombie health per wave after the first, so the final wave hits FINAL_WAVE_TOUGHNESS. */
+  public static healthGrowthPerWave(
+    difficulty: 'Easy' | 'Normal' | 'Hard' | 'Nightmare',
+    totalWaves?: number
+  ): number {
+    const toughness = WaveManager.FINAL_WAVE_TOUGHNESS[difficulty] ?? 1;
+    const waves = totalWaves ?? WaveManager.ENDLESS_REFERENCE_WAVES;
+    return (toughness - 1) / Math.max(1, waves - 1);
+  }
+
   private currentWave: number;
   private waveData: Map<number, ZombieGroup[]>;
   /** Sparse per-wave overrides from custom maps; null means use built-in table. */

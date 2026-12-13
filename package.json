@@ -31,7 +31,8 @@
     "eslint": "eslint \"src/**/*.ts\"",
     "eslint:fix": "eslint \"src/**/*.ts\" --fix",
     "quality": "biome check . && tsc --noEmit && eslint \"src/**/*.ts\" && depcruise src --config .dependency-cruiser.cjs",
-    "quality:full": "npm run quality && npm run knip && npm run dupcheck"
+    "quality:full": "npm run quality && npm run knip && npm run dupcheck",
+    "sim:balance": "vitest --run tests/CampaignBalanceSim.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
