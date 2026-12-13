@@ -100,6 +100,7 @@ export class PlaytestBot {
   private actionCount = 0;
   private towerTypeCycle = 0;
   private done = false;
+  private deltaCaps = 0;
 
   constructor(ctx: PlaytestBotContext) {
     this.ctx = ctx;
@@ -137,7 +138,7 @@ export class PlaytestBot {
 
   private hookErrors(): void {
     const push = (list: string[], msg: string): void => {
-      const line = msg.replace(/\s+/g, ' ').slice(0, 300);
+      const line = msg.replace(/\s+/g, ' ').slice(0, 600);
       if (list.length < 60 && !list.includes(line)) {
         list.push(`[${this.where()}] ${line}`);
       }
@@ -160,7 +161,12 @@ export class PlaytestBot {
       origError(...args);
     };
     console.warn = (...args: unknown[]) => {
-      push(this.warnings, `console.warn: ${args.map(String).join(' ')}`);
+      const msg = args.map(String).join(' ');
+      if (msg.includes('Delta time capped')) {
+        this.deltaCaps++;
+      } else {
+        push(this.warnings, `console.warn: ${msg}`);
+      }
       origWarn(...args);
     };
   }
@@ -211,7 +217,7 @@ export class PlaytestBot {
       ),
       `ERRORS (${this.errors.length}):`,
       ...this.errors.map(e => `  ${e}`),
-      `WARNINGS (${this.warnings.length}):`,
+      `WARNINGS (${this.warnings.length}, plus ${this.deltaCaps} slow-frame delta caps):`,
       ...this.warnings.slice(0, 15).map(w => `  ${w}`),
       `NOTES (${this.notes.length}):`,
       ...this.notes.map(n => `  ${n}`),
@@ -370,7 +376,8 @@ export class PlaytestBot {
     await sleep(40);
     window.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, ...opts }));
     this.actionCount++;
-    await sleep(80);
+    // The game's key handlers run after a dynamic import resolves
+    await sleep(250);
   }
 
   private async waitFor(cond: () => boolean, ms: number): Promise<boolean> {
@@ -558,11 +565,14 @@ export class PlaytestBot {
       await this.snap('tower placed (build bounce)');
       // Click away from the info panel, then pick an aim for some towers
       if (type === GameConfig.TOWER_TYPES.SNIPER) {
-        await this.selectTower(tower);
+        const selected = await this.selectTower(tower);
+        const modes = [tower.getTargetMode()];
         await this.clickButton(/^AIM:/); // closest -> first
+        modes.push(tower.getTargetMode());
         await this.clickButton(/^AIM:/); // first -> strongest
-        if (tower.getTargetMode() !== 'strongest') {
-          this.note(`AIM button left sniper on ${tower.getTargetMode()}`);
+        modes.push(tower.getTargetMode());
+        if (modes[2] !== 'strongest') {
+          this.note(`AIM button on sniper: selected=${selected} ${modes.join(' -> ')}`);
         }
       } else if (type === GameConfig.TOWER_TYPES.MACHINE_GUN && this.towerTypeCycle % 2 === 0) {
         await this.selectTower(tower);
@@ -596,12 +606,18 @@ export class PlaytestBot {
   }
 
   private async deselect(): Promise<void> {
-    if (this.ctx.gameManager.getTowerPlacementManager().getSelectedTower()) {
-      await this.key('Escape', 'Escape');
-      // Escape toggles pause when nothing is being placed: undo that
-      if (this.ctx.timeControlManager.getState().isPaused) {
-        await this.key('Escape', 'Escape');
-      }
+    const pm = this.ctx.gameManager.getTowerPlacementManager();
+    if (!pm.getSelectedTower()) {
+      return;
+    }
+    // A click on the map away from towers clears the selection (Escape would pause instead)
+    const seg = this.ctx.gameManager.getMapManager().getPathSegments()[0];
+    if (seg) {
+      const g = this.worldToGlobal((seg.a.x + seg.b.x) / 2, (seg.a.y + seg.b.y) / 2);
+      await this.clickGlobal(g.x, g.y);
+    }
+    if (pm.getSelectedTower()) {
+      this.note('clicking empty map did not clear the tower selection');
     }
   }
 
@@ -871,7 +887,8 @@ export class PlaytestBot {
         break;
       }
 
-      if (s === STATES.PAUSED || this.ctx.timeControlManager.getState().isPaused) {
+      const tc = this.ctx.timeControlManager.getState();
+      if (s === STATES.PAUSED || (tc.isPaused && !tc.isPlacementPause)) {
         // Something paused the game: note it once per level and resume with P
         this.note('game was paused during play; resuming with P');
         await this.key('p', 'KeyP');
