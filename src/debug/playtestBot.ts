@@ -83,13 +83,13 @@ function allTexts(root: Container): TextLike[] {
 export class PlaytestBot {
   private readonly ctx: PlaytestBotContext;
   private readonly params: URLSearchParams;
+  private lastSeen = { wave: 0, lives: 0, towers: 0 };
   private readonly results: LevelResult[] = [];
   private readonly errors: string[] = [];
   private readonly warnings: string[] = [];
   private readonly snaps: Snap[] = [];
   private readonly snapTaken = new Set<string>();
   private readonly notes: string[] = [];
-  private readonly shopTypeByIndex = new Map<number, string>();
   private status = 'starting';
   private frameTimes: number[] = [];
   private lastFrame = 0;
@@ -506,39 +506,31 @@ export class PlaytestBot {
     return out.filter(b => allTexts(b).some(t => /^\$\d+/.test(t.text)));
   }
 
-  /** Clicks the shop button for this tower type (learns which button is which by clicking). */
+  /** Clicks the shop button for this tower type, on its name label ("MACHINE GUN", "SNIPER", ...). */
   private async selectInShop(type: string): Promise<boolean> {
     const shop = this.ctx.ui.towerShop;
-    const buttons = this.shopButtons();
-    for (const [index, known] of this.shopTypeByIndex) {
-      if (known === type && buttons[index]) {
-        await this.clickObject(buttons[index]);
-        if (shop.getSelectedTowerType() === type) {
-          return true;
-        }
-        const b = buttons[index].getBounds();
-        this.note(
-          `shop button for ${type} did not select it; hit ${this.describeHit(b.x + b.width / 2, b.y + b.height / 2)}; shop has ${shop.getSelectedTowerType()}`
-        );
-        return false;
-      }
-    }
-    for (let i = 0; i < buttons.length; i++) {
-      if (this.shopTypeByIndex.has(i)) {
+    const label = type.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase();
+    for (const button of this.shopButtons()) {
+      const name = allTexts(button).find(t => t.text.trim().toUpperCase() === label);
+      if (!name) {
         continue;
       }
-      await this.clickObject(buttons[i]);
-      const picked = shop.getSelectedTowerType();
-      if (picked) {
-        this.shopTypeByIndex.set(i, picked);
-      }
-      if (picked === type) {
+      const b = name.getBounds();
+      const x = b.x + b.width / 2;
+      const y = b.y + b.height / 2;
+      await this.clickGlobal(x, y);
+      if (shop.getSelectedTowerType() === type) {
         return true;
       }
-      if (picked) {
+      this.note(
+        `shop button for ${type} did not select it; hit ${this.describeHit(x, y)}; shop has ${shop.getSelectedTowerType()}`
+      );
+      if (shop.getSelectedTowerType()) {
         await this.cancelPlacement();
       }
+      return false;
     }
+    this.note(`no shop button labelled ${label}`);
     return false;
   }
 
@@ -898,6 +890,10 @@ export class PlaytestBot {
       const s = this.state();
       const zombies = gm.getZombieManager().getZombies();
       maxZombies = Math.max(maxZombies, zombies.length);
+      if (this.inPlay()) {
+        // Victory / game over reset the board, so keep the last in-play numbers for the result
+        this.lastSeen = { wave: gm.getWave(), lives: gm.getLives(), towers: this.towers().length };
+      }
 
       if (s === STATES.VICTORY) {
         outcome = 'WON';
@@ -993,14 +989,18 @@ export class PlaytestBot {
   ): LevelResult {
     const gm = this.ctx.gameManager;
     const fs = this.frameStats();
+    const ended = outcome === 'WON' || outcome === 'LOST';
+    const seen = ended
+      ? this.lastSeen
+      : { wave: gm.getWave(), lives: gm.getLives(), towers: this.towers().length };
     return {
       id,
       name,
       outcome,
-      wave: gm.getWave(),
+      wave: seen.wave,
       totalWaves,
-      livesLeft: gm.getLives(),
-      towers: this.towers().length,
+      livesLeft: seen.lives,
+      towers: seen.towers,
       maxZombies,
       avgFrameMs: fs.avg,
       p95FrameMs: fs.p95,
