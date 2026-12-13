@@ -3,7 +3,8 @@ import { UI_COLORS, UI_FONTS } from '../config/uiTheme';
 import { UIComponent } from './UIComponent';
 import type { WavePreview } from './waveAnnouncement';
 
-const PANEL_WIDTH = 176;
+export const NEXT_WAVE_PREVIEW_WIDTH = 176;
+const PANEL_WIDTH = NEXT_WAVE_PREVIEW_WIDTH;
 const PAD = 8;
 const TITLE_HEIGHT = 18;
 const ROW_HEIGHT = 15;

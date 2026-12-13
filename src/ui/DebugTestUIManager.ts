@@ -6,6 +6,7 @@ import type { WaveManager } from '../managers/WaveManager';
 import { DebugUtils } from '../utils/DebugUtils';
 import { AIControlPanel } from './AIControlPanel';
 import { MapSelectPanel } from './MapSelectPanel';
+import { NEXT_WAVE_PREVIEW_WIDTH } from './NextWavePreview';
 import { StatsPanel } from './StatsPanel';
 import { WaveInfoPanel } from './WaveInfoPanel';
 import { ZombieBestiary } from './ZombieBestiary';
@@ -137,7 +138,8 @@ export class DebugTestUIManager {
     const rightX = screenWidth - this.RIGHT_SIDE_OFFSET;
 
     if (this.aiControlPanel) {
-      this.aiControlPanel.position.set(leftX, 10);
+      // Right of the next-wave preview (top left, x 10), which it used to cover
+      this.aiControlPanel.position.set(10 + NEXT_WAVE_PREVIEW_WIDTH + leftX, 10);
     }
 
     if (this.statsPanel) {

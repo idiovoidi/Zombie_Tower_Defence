@@ -1,5 +1,6 @@
 import { Application, CullerPlugin, extensions } from 'pixi.js';
 import { ScaleManager } from '../utils/ScaleManager';
+import { setStaticCachingAllowed } from '../utils/staticCache';
 
 export interface AppContext {
   app: Application;
@@ -24,6 +25,9 @@ export async function createApp(): Promise<AppContext> {
     width: 1280,
     height: 768,
   });
+
+  // The Canvas2D fallback draws cached textures out of place once the stage is scaled
+  setStaticCachingAllowed(app.renderer.name !== 'canvas');
 
   extensions.add(CullerPlugin);
   console.log('🎮 Culling enabled for off-screen objects');

@@ -72,7 +72,10 @@ export function createUI(
   const shopWidth = GameConfig.UI_SHOP_WIDTH;
   const bottomBarHeight = GameConfig.UI_BOTTOM_BAR_HEIGHT;
 
-  const bottomBarWidth = screenWidth - shopWidth;
+  // Bottom bar and speed bar line up with the 1024px map, not the shop column (the metal
+  // rail between map and shop sits in the 36px gap; both bars used to hang over it)
+  const playWidth = UI_DIMENSIONS.PLAY_AREA_WIDTH;
+  const bottomBarWidth = playWidth;
   const bottomBar = new BottomBar(bottomBarWidth);
   bottomBar.position.set(0, screenHeight - bottomBarHeight);
   uiManager.registerComponent('bottomBar', bottomBar);
@@ -150,7 +153,7 @@ export function createUI(
     openSettings
   );
   const timeControlWidth = timeControlUI.getControlWidth();
-  timeControlUI.position.set(screenWidth - shopWidth - timeControlWidth - 10, 10);
+  timeControlUI.position.set(playWidth - timeControlWidth - 10, 10);
   uiManager.registerComponent('timeControlUI', timeControlUI);
 
   mainMenu.setSettingsCallback(openSettings);

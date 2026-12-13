@@ -1,6 +1,7 @@
 import type { GameManager } from '@managers/GameManager';
 import { PerformanceMonitor } from '@utils/PerformanceMonitor';
 import { Container, Graphics, Text } from 'pixi.js';
+import { cacheStatic } from '../utils/staticCache';
 import { UIComponent } from './UIComponent';
 
 export class StatsPanel extends UIComponent {
@@ -38,7 +39,7 @@ export class StatsPanel extends UIComponent {
     staticBg.addChild(this.background);
 
     // Cache the static background (will be updated when drawBackground is called)
-    staticBg.cacheAsTexture(true);
+    cacheStatic(staticBg);
 
     this.titleText = new Text({
       text: '📊 Performance Stats',
@@ -203,8 +204,8 @@ export class StatsPanel extends UIComponent {
 
     // Update cache after background changes
     const staticBg = this.background.parent as Container;
-    if (staticBg && 'cacheAsTexture' in staticBg) {
-      staticBg.cacheAsTexture(true);
+    if (staticBg) {
+      cacheStatic(staticBg);
     }
   }
 

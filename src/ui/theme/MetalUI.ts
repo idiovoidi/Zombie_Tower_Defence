@@ -1,5 +1,6 @@
 import { Container, Graphics, Text, type TextStyleOptions } from 'pixi.js';
 import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../../config/uiTheme';
+import { cacheStatic } from '../../utils/staticCache';
 import { TextureGenerator } from '../../utils/textureGenerator';
 
 export type MetalButtonVariant = 'ready' | 'alert' | 'neutral' | 'danger';
@@ -151,7 +152,7 @@ export class MetalUI {
     }
 
     if (options.cache !== false) {
-      panel.cacheAsTexture(true);
+      cacheStatic(panel);
     }
 
     return panel;

@@ -31,3 +31,9 @@ body {
   object-fit: contain;
   image-rendering: pixelated; /* Keeps pixel art crisp */
 }
+
+/* The game fills the window; never show page scrollbars */
+html,
+body {
+  overflow: hidden;
+}

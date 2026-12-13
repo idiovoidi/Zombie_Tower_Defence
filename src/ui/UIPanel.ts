@@ -1,4 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
+import { cacheStatic } from '../utils/staticCache';
 import { UIComponent } from './UIComponent';
 
 /**
@@ -115,7 +116,7 @@ export abstract class UIPanel extends UIComponent {
     this.contentContainer.addChild(closeButton);
 
     // Cache the static background
-    staticBg.cacheAsTexture(true);
+    cacheStatic(staticBg);
 
     this.addChild(this.contentContainer);
   }

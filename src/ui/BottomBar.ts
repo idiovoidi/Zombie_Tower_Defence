@@ -1,4 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
+import { cacheStatic } from '../utils/staticCache';
 import { TextureGenerator } from '../utils/textureGenerator';
 import { UIComponent } from './UIComponent';
 
@@ -92,7 +93,7 @@ export class BottomBar extends UIComponent {
     }
 
     // Cache the static background
-    this.staticBg.cacheAsTexture(true);
+    cacheStatic(this.staticBg);
   }
 
   private createRivet(): Graphics {
@@ -172,7 +173,7 @@ export class BottomBar extends UIComponent {
     staticParts.addChild(led);
 
     // Cache the static parts
-    staticParts.cacheAsTexture(true);
+    cacheStatic(staticParts);
 
     return panel;
   }
