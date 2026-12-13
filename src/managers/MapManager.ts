@@ -98,6 +98,7 @@ export class MapManager {
     this.initializeMaps();
   }
 
+  // Built-in paths stay above the bottom HUD bar (y > 688 is drawn under it); see MapLayout test.
   private initializeMaps(): void {
     this.maps.set(
       'default',
@@ -122,8 +123,8 @@ export class MapManager {
         { x: 600, y: 300 },
         { x: 600, y: 500 },
         { x: 200, y: 500 },
-        { x: 200, y: 700 },
-        { x: 950, y: 700 },
+        { x: 200, y: 620 },
+        { x: 950, y: 620 },
       ])
     );
 
@@ -144,8 +145,8 @@ export class MapManager {
     this.maps.set(
       'industrial',
       withLinearGraph('industrial', 1024, 768, [
-        { x: 50, y: 700 },
-        { x: 200, y: 700 },
+        { x: 50, y: 620 },
+        { x: 200, y: 620 },
         { x: 200, y: 100 },
         { x: 400, y: 100 },
         { x: 400, y: 600 },
