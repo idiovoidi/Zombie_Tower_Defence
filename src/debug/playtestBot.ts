@@ -31,6 +31,15 @@ import {
   type WeightedSegment,
 } from './buildValue';
 
+/** Click spots (px from the tower's centre) tried in turn when selecting a tower. */
+const SELECT_OFFSETS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [0, 12],
+  [-12, 4],
+  [12, 4],
+  [0, -10],
+];
+
 export interface PlaytestBotContext {
   app: Application;
   gameManager: GameManager;
@@ -681,9 +690,16 @@ export class PlaytestBot {
     // Close the open tower panel first, like a player would: it can sit over the next tower
     await this.deselect();
     const g = this.worldToGlobal(tower.x, tower.y);
-    await this.clickGlobal(g.x, g.y);
-    if (pm.getSelectedTower() === tower) {
-      return true;
+    // A neighbour's aim tag or sprite can sit over the centre, so try a few spots on the tower
+    // like a player would before calling it a miss
+    for (const [dx, dy] of SELECT_OFFSETS) {
+      await this.clickGlobal(g.x + dx, g.y + dy);
+      if (pm.getSelectedTower() === tower) {
+        return true;
+      }
+      if (pm.getSelectedTower()) {
+        await this.deselect();
+      }
     }
     this.note(`clicking a ${tower.getType()} did not select it; hit ${this.describeHit(g.x, g.y)}`);
     return false;
