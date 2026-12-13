@@ -247,6 +247,7 @@ export class GameManager {
     this.towerPlacementManager.setTowerPlacedCallback((tower: Tower) => {
       const cost = this.towerManager.getTowerCost(tower.getType());
       if (this.spendMoney(cost)) {
+        tower.playPop('place');
         this.eventBus.emit(GameEvents.TOWER_PLACED, {
           type: tower.getType(),
           cost: cost,

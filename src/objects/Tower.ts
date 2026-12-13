@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import type { ITowerRenderer } from '@/renderers/towers/ITowerRenderer';
 import { TowerRendererFactory } from '@/renderers/towers/TowerRendererFactory';
 import { HealthComponent } from '../components/HealthComponent';
@@ -39,6 +39,20 @@ const BODY_PUNCH: Record<string, number> = {
   [GameConfig.TOWER_TYPES.GRENADE]: 0.06,
   [GameConfig.TOWER_TYPES.TESLA]: 0.05,
 };
+
+/**
+ * Tower scale through a place / upgrade pop, t 0..1. 'place' lands squashed and springs up with
+ * one small overshoot; 'upgrade' swells up then settles.
+ */
+export function popScale(kind: 'place' | 'upgrade', t: number): { x: number; y: number } {
+  const decay = (1 - t) ** 2;
+  if (kind === 'place') {
+    const wobble = Math.cos(t * Math.PI * 2.5) * 0.22 * decay;
+    return { x: 1 + wobble, y: 1 - wobble };
+  }
+  const swell = Math.sin(t * Math.PI * 2) * 0.16 * decay + Math.sin(t * Math.PI) * 0.06;
+  return { x: 1 + swell, y: 1 + swell };
+}
 
 export type TargetMode = 'closest' | 'first' | 'strongest';
 const TARGET_MODES: readonly TargetMode[] = ['closest', 'first', 'strongest'];
@@ -105,6 +119,11 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   // Dynamic effect properties (from TowerEffects interface)
   public selectionHighlight?: Graphics;
   public pulseInterval?: NodeJS.Timeout;
+  /** Wall-clock timer for the place / upgrade pop (shows even while the game is paused). */
+  private popInterval?: NodeJS.Timeout;
+  private popRing: Graphics | null = null;
+  private aimBadge: Container | null = null;
+  private aimBadgeLabel: Text | null = null;
 
   // Static animation handler map - Strategy pattern implementation
   // Defined once at class level to avoid recreating on every frame
@@ -570,6 +589,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     if (this.canUpgrade()) {
       this.upgradeLevel++;
       this.applyUpgradeEffects();
+      this.playPop('upgrade');
     }
   }
 
@@ -691,13 +711,47 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
   public setTargetMode(mode: TargetMode): void {
     this.targetMode = mode;
+    this.updateAimBadge();
   }
 
   /** Step to the next aiming rule (closest, first, strongest) and return it. */
   public cycleTargetMode(): TargetMode {
     const i = TARGET_MODES.indexOf(this.targetMode);
-    this.targetMode = TARGET_MODES[(i + 1) % TARGET_MODES.length];
+    this.setTargetMode(TARGET_MODES[(i + 1) % TARGET_MODES.length]);
     return this.targetMode;
+  }
+
+  /**
+   * A small tag under the tower when it isn't on the default aim (F = first along the path,
+   * S = strongest), so the board shows which towers were set without clicking each one.
+   */
+  private updateAimBadge(): void {
+    if (this.targetMode === 'closest') {
+      if (this.aimBadge) {
+        this.aimBadge.visible = false;
+      }
+      return;
+    }
+    if (!this.aimBadge) {
+      const badge = new Container();
+      const bg = new Graphics();
+      bg.roundRect(-6, -6, 12, 12, 3).fill({ color: 0x1a1a1a, alpha: 0.85 });
+      bg.stroke({ width: 1, color: 0xffcc00, alpha: 0.9 });
+      const label = new Text({
+        text: '',
+        style: { fontSize: 9, fill: 0xffcc00, fontFamily: 'monospace', fontWeight: 'bold' },
+      });
+      label.anchor?.set(0.5);
+      badge.addChild(bg, label);
+      badge.position.set(14, 18);
+      this.addChild(badge);
+      this.aimBadge = badge;
+      this.aimBadgeLabel = label;
+    }
+    this.aimBadge.visible = true;
+    if (this.aimBadgeLabel) {
+      this.aimBadgeLabel.text = this.targetMode === 'first' ? 'F' : 'S';
+    }
   }
 
   // Get projectile type for this tower - use config to eliminate switch
@@ -717,6 +771,51 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
   public getFireRate(): number {
     return this.fireRate;
+  }
+
+  /**
+   * A quick squash-and-settle when the tower is built ('place': drops in with a dust ring) or
+   * upgraded ('upgrade': swells with a gold ring). Runs on wall-clock time so it shows while paused.
+   */
+  public playPop(kind: 'place' | 'upgrade'): void {
+    this.stopPop();
+    const durationMs = kind === 'place' ? 380 : 420;
+    const color = kind === 'place' ? 0xb8a58a : 0xffd54a;
+    const ring = new Graphics();
+    ring.circle(0, 8, 18).stroke({ width: kind === 'place' ? 4 : 3, color, alpha: 0.9 });
+    this.addChildAt(ring, 0);
+    this.popRing = ring;
+
+    const start = Date.now();
+    const step = (): void => {
+      const t = Math.min(1, (Date.now() - start) / durationMs);
+      const s = popScale(kind, t);
+      this.scale.set(s.x, s.y);
+      ring.scale.set(0.6 + t * 1.3);
+      ring.alpha = (1 - t) * (1 - t);
+      if (t >= 1) {
+        this.stopPop();
+      }
+    };
+    step();
+    this.popInterval = EffectCleanupManager.registerInterval(setInterval(step, 16));
+  }
+
+  private stopPop(): void {
+    if (this.popInterval) {
+      EffectCleanupManager.clearInterval(this.popInterval);
+      this.popInterval = undefined;
+    }
+    if (this.popRing) {
+      if (!this.popRing.destroyed) {
+        this.removeChild(this.popRing);
+        this.popRing.destroy();
+      }
+      this.popRing = null;
+    }
+    if (!this.destroyed) {
+      this.scale.set(1, 1);
+    }
   }
 
   // Show selection visual effects
@@ -875,6 +974,8 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   public override destroy(): void {
     this.unsubscribeLight?.();
     this.unsubscribeLight = null;
+
+    this.stopPop();
 
     // CRITICAL: Clear pulse interval to prevent memory leak
     if (this.pulseInterval) {
