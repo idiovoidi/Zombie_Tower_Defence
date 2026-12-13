@@ -322,7 +322,38 @@ export class PlaytestBot {
       .slice(1, 4)
       .map(l => `${l.name}:${l.n}`)
       .join(',');
-    return `${count(this.ctx.app.stage)}(${top})`;
+    // Follow the biggest branch down: name/direct children/all below, to find what piles up
+    const big = layers.sort((a, b) => b.n - a.n)[1];
+    let node: Container | undefined = big
+      ? this.findLayer(this.ctx.app.stage, big.name, big.n, count)
+      : undefined;
+    const path: string[] = [];
+    for (let d = 0; node && d < 5; d++) {
+      path.push(`${node.label || node.constructor.name}/${node.children.length}/${count(node)}`);
+      node = (node.children as Container[]).reduce<Container | undefined>(
+        (best, ch) => (!best || count(ch) > count(best) ? ch : best),
+        undefined
+      );
+    }
+    return `${count(this.ctx.app.stage)}(${top}) big=${path.join('>')}`;
+  }
+
+  private findLayer(
+    root: Container,
+    name: string,
+    n: number,
+    count: (c: Container) => number
+  ): Container | undefined {
+    for (const ch of root.children as Container[]) {
+      if ((ch.label || ch.constructor.name) === name && count(ch) === n) {
+        return ch;
+      }
+      const found = ch.children?.length ? this.findLayer(ch, name, n, count) : undefined;
+      if (found) {
+        return found;
+      }
+    }
+    return undefined;
   }
 
   private notedOnce = new Set<string>();
