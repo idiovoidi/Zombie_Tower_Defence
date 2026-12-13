@@ -56,6 +56,9 @@ export class TowerInfoPanel extends UIComponent {
       rivets: true,
       cautionTop: true,
       cautionBottom: false,
+      // Not cached: the panel starts hidden, and the Canvas2D fallback drew the cached
+      // background offset up and left over the map (seen by the playtest bot)
+      cache: false,
     });
     this.addChild(metal);
 
