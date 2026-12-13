@@ -89,7 +89,11 @@ function requestedDayNightSeconds(): number {
   };
 
   const ui = createUI(app, gameManager, timeControlManager);
-  bindInput(inputManager, gameManager, timeControlManager, ui.towerShop, ui.bottomBar);
+  bindInput(inputManager, gameManager, timeControlManager, ui.towerShop, ui.bottomBar, {
+    isOpen: () => ui.settingsPanel.isOpen(),
+    open: ui.openSettings,
+    close: () => ui.settingsPanel.close(),
+  });
   bindDebugHotkeys(inputManager, gameManager, scaleManager, {
     refreshPathOverlay,
     refreshRangeOverlay,

@@ -18,6 +18,7 @@ import { drawTowerShadow } from '../renderers/lighting/TowerShadow';
 import type { TowerEffects } from '../types/tower-internal';
 import { EffectCleanupManager } from '../utils/EffectCleanupManager';
 import { type EventBus, GameEvents } from '../utils/EventBus';
+import { PlayerPrefs } from '../utils/PlayerPrefs';
 import type { TowerRangeVisualizer } from '../utils/TowerRangeVisualizer';
 import { GameObject } from './GameObject';
 import type { ITower } from './Tower.interface';
@@ -56,6 +57,11 @@ export function popScale(kind: 'place' | 'upgrade', t: number): { x: number; y: 
 
 export type TargetMode = 'closest' | 'first' | 'strongest';
 const TARGET_MODES: readonly TargetMode[] = ['closest', 'first', 'strongest'];
+
+/** Aim for newly built towers: the last aim the player chose (remembered between visits). */
+export function preferredTargetMode(): TargetMode {
+  return PlayerPrefs.getAim(TARGET_MODES) ?? 'closest';
+}
 
 /** Short label for a target mode, as shown on the tower panel. */
 export function targetModeLabel(mode: TargetMode): string {
@@ -718,6 +724,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   public cycleTargetMode(): TargetMode {
     const i = TARGET_MODES.indexOf(this.targetMode);
     this.setTargetMode(TARGET_MODES[(i + 1) % TARGET_MODES.length]);
+    PlayerPrefs.setAim(this.targetMode);
     return this.targetMode;
   }
 

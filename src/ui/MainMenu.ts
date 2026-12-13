@@ -7,6 +7,7 @@ import { UIComponent } from './UIComponent';
 export class MainMenu extends UIComponent {
   private onStartCallback: (() => void) | null = null;
   private onMapCreatorCallback: (() => void) | null = null;
+  private onSettingsCallback: (() => void) | null = null;
 
   constructor() {
     super();
@@ -64,7 +65,7 @@ export class MainMenu extends UIComponent {
       fontSize: 20,
       onClick: () => this.onStartClicked(),
     });
-    startButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 200);
+    startButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 186);
     panel.addChild(startButton);
 
     const mapButton = MetalUI.createMetalButton({
@@ -75,8 +76,19 @@ export class MainMenu extends UIComponent {
       fontSize: 18,
       onClick: () => this.onMapCreatorClicked(),
     });
-    mapButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 270);
+    mapButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 248);
     panel.addChild(mapButton);
+
+    const settingsButton = MetalUI.createMetalButton({
+      label: 'SETTINGS & CONTROLS',
+      variant: 'neutral',
+      width: UI_LAYOUT.BUTTON_WIDTH,
+      height: UI_LAYOUT.BUTTON_HEIGHT,
+      fontSize: 16,
+      onClick: () => this.onSettingsCallback?.(),
+    });
+    settingsButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 310);
+    panel.addChild(settingsButton);
 
     const footer = new Text({
       text: 'AUTHORIZED PERSONNEL ONLY',
@@ -107,6 +119,10 @@ export class MainMenu extends UIComponent {
 
   public setStartCallback(callback: () => void): void {
     this.onStartCallback = callback;
+  }
+
+  public setSettingsCallback(callback: () => void): void {
+    this.onSettingsCallback = callback;
   }
 
   public setMapCreatorCallback(callback: () => void): void {

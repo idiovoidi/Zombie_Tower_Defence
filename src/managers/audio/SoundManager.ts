@@ -1,4 +1,5 @@
 import { type EventBus, type EventSubscription, GameEvents } from '../../utils/EventBus';
+import { PlayerPrefs } from '../../utils/PlayerPrefs';
 import { createNoiseBuffer, playRecipe, type SfxName } from './sfx';
 
 /** Shortest gap between two plays of one sound (ms), so a crowd of towers doesn't roar. */
@@ -62,6 +63,7 @@ export class SoundManager {
   private master: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = readMuted();
+  private volume = PlayerPrefs.getVolume();
   private muteListeners: Array<(muted: boolean) => void> = [];
   private pendingClear: ReturnType<typeof setTimeout> | null = null;
   private voices = 0;
@@ -91,7 +93,7 @@ export class SoundManager {
         return;
       }
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : MASTER_GAIN;
+      this.master.gain.value = this.targetGain();
       this.master.connect(this.ctx.destination);
       this.noiseBuffer = createNoiseBuffer(this.ctx);
     }
@@ -104,12 +106,38 @@ export class SoundManager {
     return this.muted;
   }
 
-  /** Toggle sound on/off (remembered between visits). Returns the new muted state. */
+  /** Master volume 0..1 (remembered between visits). */
+  public getVolume(): number {
+    return this.volume;
+  }
+
+  /** Set the master volume. Moving the slider above zero also turns sound back on. */
+  public setVolume(volume: number): void {
+    this.volume = Math.min(1, Math.max(0, volume));
+    PlayerPrefs.setVolume(this.volume);
+    if (this.muted && this.volume > 0) {
+      this.toggleMute();
+      return;
+    }
+    this.applyGain();
+  }
+
+  private targetGain(): number {
+    return this.muted ? 0 : MASTER_GAIN * this.volume;
+  }
+
+  private applyGain(): void {
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.targetGain(), this.ctx.currentTime, 0.02);
+    }
+  }
+
   /** Called with the new muted state whenever it changes (key or button), so the UI can follow. */
   public onMuteChange(listener: (muted: boolean) => void): void {
     this.muteListeners.push(listener);
   }
 
+  /** Toggle sound on/off (remembered between visits). Returns the new muted state. */
   public toggleMute(): boolean {
     this.muted = !this.muted;
     for (const listener of this.muteListeners) {
@@ -120,9 +148,7 @@ export class SoundManager {
     } catch {
       // Private mode etc.: the setting just isn't remembered
     }
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : MASTER_GAIN, this.ctx.currentTime, 0.02);
-    }
+    this.applyGain();
     return this.muted;
   }
 

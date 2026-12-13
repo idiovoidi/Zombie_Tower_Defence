@@ -1,4 +1,5 @@
 import { EventBus, GameEvents } from '../utils/EventBus';
+import { PlayerPrefs } from '../utils/PlayerPrefs';
 
 export enum TimeSpeed {
   SLOW = 0.5,
@@ -22,11 +23,20 @@ export interface TimeControlState {
  * - Auto-pause when placing towers (pause-with-placement)
  * - Time multiplier applied to deltaTime in game loop
  */
+const ALL_SPEEDS: readonly number[] = [
+  TimeSpeed.SLOW,
+  TimeSpeed.NORMAL,
+  TimeSpeed.FAST,
+  TimeSpeed.VERY_FAST,
+];
+
 export class TimeControlManager {
-  private currentSpeed: TimeSpeed = TimeSpeed.NORMAL;
+  /** Starts at the speed the player last picked (remembered between visits). */
+  private currentSpeed: TimeSpeed =
+    (PlayerPrefs.getSpeed(ALL_SPEEDS) as TimeSpeed | null) ?? TimeSpeed.NORMAL;
   private isPaused = false;
   private isPlacementPause = false;
-  private prePlacementSpeed: TimeSpeed = TimeSpeed.NORMAL;
+  private prePlacementSpeed: TimeSpeed = this.currentSpeed;
   private onStateChangeCallback: ((state: TimeControlState) => void) | null = null;
 
   // Keyboard shortcuts (Space / P to pause) are bound in core/input/KeyboardBindings
@@ -109,6 +119,7 @@ export class TimeControlManager {
    */
   public setSpeed(speed: TimeSpeed): void {
     this.currentSpeed = speed;
+    PlayerPrefs.setSpeed(speed);
     // Keep the choice when placement ends (endPlacement restores prePlacementSpeed)
     if (this.isPlacementPause) {
       this.prePlacementSpeed = speed;

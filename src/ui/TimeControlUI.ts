@@ -28,15 +28,21 @@ export class TimeControlUI extends UIComponent {
   private veryFastSpeedButton!: Container & { bg: Graphics; labelText: Text };
   private soundButton: (Container & { bg: Graphics; labelText: Text }) | null = null;
   private readonly sound: SoundToggle | null;
+  private readonly onSettings: (() => void) | null;
   private statusText!: Text;
   private buttonSize = 36;
   private buttonSpacing = 6;
   private railPadding = 6;
 
-  constructor(timeControlManager: TimeControlManager, sound: SoundToggle | null = null) {
+  constructor(
+    timeControlManager: TimeControlManager,
+    sound: SoundToggle | null = null,
+    onSettings: (() => void) | null = null
+  ) {
     super();
     this.timeControlManager = timeControlManager;
     this.sound = sound;
+    this.onSettings = onSettings;
     this.createUI();
     this.sound?.onMuteChange(() => this.paintSoundButton());
 
@@ -113,6 +119,15 @@ export class TimeControlUI extends UIComponent {
       this.soundButton.position.set(x, y);
       this.addChild(this.soundButton);
       this.paintSoundButton();
+    }
+
+    if (this.onSettings) {
+      x += this.buttonSize + this.buttonSpacing;
+      const openSettings = this.onSettings;
+      const settingsButton = MetalUI.createControlButton('OPT', this.buttonSize, openSettings);
+      settingsButton.labelText.style.fontSize = 11;
+      settingsButton.position.set(x, y);
+      this.addChild(settingsButton);
     }
 
     this.statusText = new Text({
@@ -238,7 +253,7 @@ export class TimeControlUI extends UIComponent {
   }
 
   private getButtonCount(): number {
-    return this.sound ? 6 : 5;
+    return 5 + (this.sound ? 1 : 0) + (this.onSettings ? 1 : 0);
   }
 
   public getControlWidth(): number {

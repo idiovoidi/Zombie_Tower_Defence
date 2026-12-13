@@ -14,6 +14,13 @@ const SPEED_KEYS: Record<string, TimeSpeed> = {
   Digit4: TimeSpeed.VERY_FAST,
 };
 
+/** Open / close the settings and controls screen (the H key, Esc to close). */
+export interface SettingsControl {
+  isOpen: () => boolean;
+  open: () => void;
+  close: () => void;
+}
+
 function isActivePlayState(state: string): boolean {
   return state === GameConfig.GAME_STATES.PLAYING || state === GameConfig.GAME_STATES.WAVE_COMPLETE;
 }
@@ -82,9 +89,29 @@ export function bindKeyboardInput(
   gameManager: GameManager,
   towerShop: TowerShop,
   bottomBar: BottomBar,
-  timeControlManager: TimeControlManager
+  timeControlManager: TimeControlManager,
+  settings: SettingsControl | null = null
 ): void {
   inputManager.onKeyDown((key, event) => {
+    const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (settings && plainKey && key.toLowerCase() === 'h') {
+      if (settings.isOpen()) {
+        settings.close();
+      } else {
+        settings.open();
+      }
+      return;
+    }
+    // While the settings screen is up, only Esc (close) and V (sound) do anything
+    if (settings?.isOpen()) {
+      if (key === 'Escape') {
+        settings.close();
+      } else if (plainKey && key.toLowerCase() === 'v') {
+        gameManager.getSoundManager().toggleMute();
+      }
+      return;
+    }
+
     const currentState = gameManager.getCurrentState();
     const isPlaying = isActivePlayState(currentState);
 

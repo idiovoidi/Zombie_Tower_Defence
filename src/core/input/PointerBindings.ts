@@ -14,10 +14,15 @@ export function bindPointerInput(
   inputManager: InputManager,
   gameManager: GameManager,
   timeControlManager: TimeControlManager,
-  towerShop: TowerShop
+  towerShop: TowerShop,
+  isModalOpen: () => boolean = () => false
 ): void {
   inputManager.onPointerDown((coords, event) => {
     if (event.defaultPrevented || event.button === 1 || inputManager.isCameraPanning()) {
+      return;
+    }
+    // A full-screen dialog (settings) owns the click
+    if (isModalOpen()) {
       return;
     }
     if (!isActivePlayState(gameManager.getCurrentState())) {

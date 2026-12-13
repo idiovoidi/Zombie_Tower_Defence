@@ -16,6 +16,7 @@ import { MainMenu } from '../ui/MainMenu';
 import { MapEditorScreen } from '../ui/MapEditorScreen';
 import { MoneyAnimation } from '../ui/MoneyAnimation';
 import { NextWavePreview } from '../ui/NextWavePreview';
+import { SettingsPanel } from '../ui/SettingsPanel';
 import { TimeControlUI } from '../ui/TimeControlUI';
 import { TowerInfoPanel } from '../ui/TowerInfoPanel';
 import { TowerShop } from '../ui/TowerShop';
@@ -29,6 +30,8 @@ import { GameEvents } from '../utils/EventBus';
 import { VisualEffects } from '../utils/VisualEffects';
 
 export interface UIContext {
+  /** Opens the settings and controls screen (pausing the game while it is open). */
+  openSettings: () => void;
   uiManager: UIManager;
   bottomBar: BottomBar;
   towerShop: TowerShop;
@@ -41,6 +44,7 @@ export interface UIContext {
   victoryScreen: VictoryScreen;
   waveBanner: WaveBanner;
   nextWavePreview: NextWavePreview;
+  settingsPanel: SettingsPanel;
   mainMenu: MainMenu;
   levelSelectMenu: LevelSelectMenu;
   mapEditorScreen: MapEditorScreen;
@@ -122,10 +126,36 @@ export function createUI(
   towerInfoPanel.position.set(screenWidth - shopWidth, screenHeight - towerInfoPanelHeight);
   uiManager.registerComponent('towerInfoPanel', towerInfoPanel);
 
-  const timeControlUI = new TimeControlUI(timeControlManager, gameManager.getSoundManager());
+  const settingsPanel = new SettingsPanel(gameManager.getSoundManager());
+  // Opening settings mid-game pauses it; closing resumes only if we did the pausing
+  const openSettings = (): void => {
+    if (settingsPanel.isOpen()) {
+      return;
+    }
+    const state = gameManager.getCurrentState();
+    const inGame =
+      state === GameConfig.GAME_STATES.PLAYING || state === GameConfig.GAME_STATES.WAVE_COMPLETE;
+    const pausedHere = inGame && !timeControlManager.getIsPaused();
+    if (pausedHere) {
+      timeControlManager.pause();
+    }
+    settingsPanel.open(() => {
+      if (pausedHere && timeControlManager.getIsPaused()) {
+        timeControlManager.resume();
+      }
+    });
+  };
+
+  const timeControlUI = new TimeControlUI(
+    timeControlManager,
+    gameManager.getSoundManager(),
+    openSettings
+  );
   const timeControlWidth = timeControlUI.getControlWidth();
   timeControlUI.position.set(screenWidth - shopWidth - timeControlWidth - 10, 10);
   uiManager.registerComponent('timeControlUI', timeControlUI);
+
+  mainMenu.setSettingsCallback(openSettings);
 
   const debugTestUIManager = new DebugTestUIManager(app);
   debugTestUIManager.initialize(gameManager, gameManager.getWaveManager());
@@ -195,12 +225,14 @@ export function createUI(
 
   eventBus.on(GameEvents.GAME_OVER, data => {
     waveBanner.dismiss();
+    settingsPanel.close();
     gameOverScreen.showGameOver(data.score);
     uiManager.setState(GameConfig.GAME_STATES.GAME_OVER);
   });
 
   eventBus.on(GameEvents.GAME_VICTORY, data => {
     waveBanner.dismiss();
+    settingsPanel.close();
     const levelManager = gameManager.getLevelManager();
     victoryScreen.showVictory({
       score: data.score,
@@ -400,7 +432,11 @@ export function createUI(
     DebugUtils.debug(`Tower sold for $${sellValue}`);
   });
 
+  // Registered last so it draws above every other screen
+  uiManager.registerComponent('settingsPanel', settingsPanel);
+
   const ui: UIContext = {
+    openSettings,
     uiManager,
     bottomBar,
     towerShop,
@@ -413,6 +449,7 @@ export function createUI(
     victoryScreen,
     waveBanner,
     nextWavePreview,
+    settingsPanel,
     mainMenu,
     levelSelectMenu,
     mapEditorScreen,

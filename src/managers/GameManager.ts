@@ -5,7 +5,7 @@ import { GameConfig } from '../config/gameConfig';
 import { CAMERA, UI_DIMENSIONS } from '../config/visualConstants';
 import { configureTowerRuntime } from '../core/towerRuntime';
 import { type CustomMapDocument, registerCustomMap } from '../customMaps';
-import type { Tower } from '../objects/Tower';
+import { preferredTargetMode, type Tower } from '../objects/Tower';
 import type { ITower } from '../objects/Tower.interface';
 import type { Zombie } from '../objects/Zombie';
 import { AmbientTintOverlay } from '../renderers/effects/AmbientTintOverlay';
@@ -247,6 +247,7 @@ export class GameManager {
     this.towerPlacementManager.setTowerPlacedCallback((tower: Tower) => {
       const cost = this.towerManager.getTowerCost(tower.getType());
       if (this.spendMoney(cost)) {
+        tower.setTargetMode(preferredTargetMode());
         tower.playPop('place');
         this.eventBus.emit(GameEvents.TOWER_PLACED, {
           type: tower.getType(),

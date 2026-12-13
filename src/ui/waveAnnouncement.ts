@@ -88,7 +88,7 @@ export function bannerPose(elapsedSec: number, holdSec: number): BannerPose {
   return { slide, alpha, done: false };
 }
 
-export interface WavePreviewRow {
+interface WavePreviewRow {
   label: string;
   count: number;
   elite: boolean;
