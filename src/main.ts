@@ -49,7 +49,11 @@ function requestedDayNightSeconds(): number {
 }
 
 (async () => {
-  applyUrlDevOverrides();
+  // URL cheats (?debug=1, ?god=1, ?money=...) follow the same rule as the dev consoles:
+  // always in dev, and on the live site only together with ?dev=1
+  if (isDevToolsEnabled()) {
+    applyUrlDevOverrides();
+  }
 
   // GPU surface shading on tower bases (needs WebGL); ?shading=0 turns it off
   lightingManager.setSurfaceShadingEnabled(isSurfaceShadingRequested());

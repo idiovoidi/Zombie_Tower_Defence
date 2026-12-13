@@ -13,6 +13,8 @@ import { debugMul, debugMulFloor } from '../debug/debugScale';
 export class TowerManager {
   private static instance: TowerManager | null = null;
   private towerData: Map<string, TowerStats>;
+  /** Multiplier on build cost, e.g. 0.9 for a 10% camp discount. */
+  private costMultiplier = 1;
 
   public constructor() {
     this.towerData = new Map<string, TowerStats>();
@@ -85,6 +87,13 @@ export class TowerManager {
     if (!baseStats) {
       return 0;
     }
-    return debugMulFloor(baseStats.cost, DebugConstants.TOWER_COST_MULTIPLIER);
+    return Math.floor(
+      debugMulFloor(baseStats.cost, DebugConstants.TOWER_COST_MULTIPLIER) * this.costMultiplier
+    );
+  }
+
+  /** Set by camp upgrades (Training Grounds). */
+  public setCostMultiplier(multiplier: number): void {
+    this.costMultiplier = Math.max(0, multiplier);
   }
 }

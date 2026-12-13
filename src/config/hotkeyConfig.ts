@@ -73,12 +73,17 @@ const TOWER_HOTKEYS: Record<string, TowerHotkey> = {
 export const GAME_HOTKEYS: Record<string, HotkeyBinding> = {
   SPACE: {
     key: ' ',
-    description: 'Start Next Wave',
+    description: 'Start Next Wave / Pause',
     category: 'game',
   },
   ESCAPE: {
     key: 'Escape',
     description: 'Cancel Tower Placement / Pause',
+    category: 'game',
+  },
+  SPEED: {
+    key: 'Shift+1-4',
+    description: 'Game speed: 0.5x / 1x / 2x / 4x',
     category: 'game',
   },
   P: {

@@ -7,8 +7,16 @@ export interface CampUpgrade {
   maxLevel: number;
 }
 
+/** Effect of one level of each camp upgrade. */
+export const CAMP_UPGRADE_EFFECTS = {
+  LIVES_PER_DEFENSE_LEVEL: 5,
+  REWARD_BONUS_PER_ECONOMY_LEVEL: 0.1,
+  COST_DISCOUNT_PER_TRAINING_LEVEL: 0.05,
+} as const;
+
 export class CampUpgradeManager {
   private upgrades: Map<string, CampUpgrade>;
+  private purchaseListeners: Array<(upgradeId: string, level: number) => void> = [];
 
   constructor() {
     this.upgrades = new Map();
@@ -20,7 +28,7 @@ export class CampUpgradeManager {
     this.upgrades.set('defense', {
       id: 'defense',
       name: 'Fortifications',
-      description: 'Increase starting lives',
+      description: '+5 lives now and at the start of every level',
       baseCost: 500,
       level: 0,
       maxLevel: 5,
@@ -29,7 +37,7 @@ export class CampUpgradeManager {
     this.upgrades.set('economy', {
       id: 'economy',
       name: 'Scavenging',
-      description: 'Increase starting money',
+      description: '+10% money from every kill',
       baseCost: 400,
       level: 0,
       maxLevel: 5,
@@ -38,7 +46,7 @@ export class CampUpgradeManager {
     this.upgrades.set('training', {
       id: 'training',
       name: 'Training Grounds',
-      description: 'Reduce tower costs by 5% per level',
+      description: 'Towers cost 5% less per level',
       baseCost: 600,
       level: 0,
       maxLevel: 5,
@@ -74,7 +82,34 @@ export class CampUpgradeManager {
     }
 
     upgrade.level++;
+    for (const listener of this.purchaseListeners) {
+      listener(upgradeId, upgrade.level);
+    }
     return true;
+  }
+
+  /** Called after each successful purchase, so the game can apply the effect. */
+  public onPurchase(listener: (upgradeId: string, level: number) => void): void {
+    this.purchaseListeners.push(listener);
+  }
+
+  /** Extra lives granted at the start of each level by Fortifications. */
+  public getStartingLivesBonus(): number {
+    return this.getUpgradeLevel('defense') * CAMP_UPGRADE_EFFECTS.LIVES_PER_DEFENSE_LEVEL;
+  }
+
+  /** Kill-reward multiplier from Scavenging (1 = no bonus). */
+  public getRewardMultiplier(): number {
+    return (
+      1 + this.getUpgradeLevel('economy') * CAMP_UPGRADE_EFFECTS.REWARD_BONUS_PER_ECONOMY_LEVEL
+    );
+  }
+
+  /** Tower cost multiplier from Training Grounds (1 = full price). */
+  public getTowerCostMultiplier(): number {
+    return (
+      1 - this.getUpgradeLevel('training') * CAMP_UPGRADE_EFFECTS.COST_DISCOUNT_PER_TRAINING_LEVEL
+    );
   }
 
   public getUpgradeLevel(upgradeId: string): number {

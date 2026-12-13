@@ -109,6 +109,10 @@ export class TimeControlManager {
    */
   public setSpeed(speed: TimeSpeed): void {
     this.currentSpeed = speed;
+    // Keep the choice when placement ends (endPlacement restores prePlacementSpeed)
+    if (this.isPlacementPause) {
+      this.prePlacementSpeed = speed;
+    }
     // If we were paused (manually), resume when setting speed
     if (this.isPaused && !this.isPlacementPause) {
       this.isPaused = false;

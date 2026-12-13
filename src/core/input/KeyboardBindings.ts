@@ -1,10 +1,18 @@
 import { GameConfig } from '../../config/gameConfig';
 import type { GameManager } from '../../managers/GameManager';
 import type { InputManager } from '../../managers/InputManager';
-import type { TimeControlManager } from '../../managers/TimeControlManager';
+import { type TimeControlManager, TimeSpeed } from '../../managers/TimeControlManager';
 import type { BottomBar } from '../../ui/BottomBar';
 import type { TowerShop } from '../../ui/TowerShop';
 import { DebugUtils } from '../../utils/DebugUtils';
+
+/** Shift+1..4 set game speed (plain 1-7 pick towers). Uses event.code so it works on any layout. */
+const SPEED_KEYS: Record<string, TimeSpeed> = {
+  Digit1: TimeSpeed.SLOW,
+  Digit2: TimeSpeed.NORMAL,
+  Digit3: TimeSpeed.FAST,
+  Digit4: TimeSpeed.VERY_FAST,
+};
 
 function isActivePlayState(state: string): boolean {
   return state === GameConfig.GAME_STATES.PLAYING || state === GameConfig.GAME_STATES.WAVE_COMPLETE;
@@ -76,9 +84,17 @@ export function bindKeyboardInput(
   bottomBar: BottomBar,
   timeControlManager: TimeControlManager
 ): void {
-  inputManager.onKeyDown((key, _event) => {
+  inputManager.onKeyDown((key, event) => {
     const currentState = gameManager.getCurrentState();
     const isPlaying = isActivePlayState(currentState);
+
+    const speed = event.shiftKey ? SPEED_KEYS[event.code] : undefined;
+    if (speed !== undefined) {
+      if (isPlaying) {
+        timeControlManager.setSpeed(speed);
+      }
+      return;
+    }
 
     import('../../config/hotkeyConfig').then(({ getTowerTypeFromKey, GAME_HOTKEYS }) => {
       if (isPlaying && trySelectTowerFromHotkey(key, gameManager, towerShop, getTowerTypeFromKey)) {

@@ -23,6 +23,10 @@ export function bindPointerInput(
     if (!isActivePlayState(gameManager.getCurrentState())) {
       return;
     }
+    // Clicks on HUD backgrounds (or greyed-out shop buttons) must not reach the map
+    if (!inputManager.isOverMapView(coords)) {
+      return;
+    }
 
     const placementManager = gameManager.getTowerPlacementManager();
 
@@ -59,7 +63,7 @@ export function bindPointerInput(
     }
 
     const placementManager = gameManager.getTowerPlacementManager();
-    if (placementManager.isInPlacementMode()) {
+    if (placementManager.isInPlacementMode() && inputManager.isOverMapView(coords)) {
       placementManager.updateGhostPosition(coords.game.x, coords.game.y);
     }
   });

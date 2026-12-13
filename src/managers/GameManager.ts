@@ -25,6 +25,7 @@ import { ResourceCleanupManager } from '../utils/ResourceCleanupManager';
 import { TowerRangeVisualizer } from '../utils/TowerRangeVisualizer';
 import { VisualEffects } from '../utils/VisualEffects';
 import { AnalyticsState } from './AnalyticsState';
+import { CAMP_UPGRADE_EFFECTS, CampUpgradeManager } from './CampUpgradeManager';
 import { EconomyState } from './EconomyState';
 import { trackFrameTelemetry } from './FrameTelemetry';
 import type { InputManager } from './InputManager';
@@ -71,6 +72,7 @@ export class GameManager {
   private effectManager: EffectManager;
 
   private towerManager: TowerManager;
+  private campUpgradeManager: CampUpgradeManager;
   private towerPlacementManager: TowerPlacementManager;
   private zombieManager: ZombieManager;
   private waveManager: WaveManager;
@@ -99,6 +101,16 @@ export class GameManager {
 
     this.towerManager = deps.towerManager ?? new TowerManager();
     TowerManager.setInstance(this.towerManager);
+
+    // Camp upgrades last for the whole session and apply as soon as they're bought
+    this.campUpgradeManager = new CampUpgradeManager();
+    this.campUpgradeManager.onPurchase(upgradeId => {
+      if (upgradeId === 'defense') {
+        this.addLives(CAMP_UPGRADE_EFFECTS.LIVES_PER_DEFENSE_LEVEL);
+      } else if (upgradeId === 'training') {
+        this.towerManager.setCostMultiplier(this.campUpgradeManager.getTowerCostMultiplier());
+      }
+    });
 
     this.rangeVisualizer = deps.rangeVisualizer ?? new TowerRangeVisualizer();
     TowerRangeVisualizer.setInstance(this.rangeVisualizer);
@@ -325,7 +337,7 @@ export class GameManager {
 
     if (!DebugConstants.ENABLED) {
       this.economyState.reset(level.startingMoney);
-      this.lives = level.startingLives;
+      this.lives = level.startingLives + this.campUpgradeManager.getStartingLivesBonus();
     }
     this.visualMapRenderer?.renderMap(level.map);
     this.syncCameraToCurrentMap();
@@ -595,6 +607,10 @@ export class GameManager {
   }
 
   // Manager getters - delegate to contextual state objects
+  public getCampUpgradeManager(): CampUpgradeManager {
+    return this.campUpgradeManager;
+  }
+
   public getTowerManager(): TowerManager {
     return this.towerManager;
   }
@@ -784,7 +800,9 @@ export class GameManager {
           if (!zombie.claimKillReward()) {
             continue;
           }
-          const reward = zombie.getReward();
+          const reward = Math.round(
+            zombie.getReward() * this.campUpgradeManager.getRewardMultiplier()
+          );
           this.addMoney(reward);
           this.addScore(10);
 

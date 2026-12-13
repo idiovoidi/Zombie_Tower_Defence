@@ -6,12 +6,24 @@ import { describeCampaignLevel, type LevelProgressInfo } from './levelCardInfo';
 import { MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
+const GRID_COLS = 4;
+const GRID_ROWS = 4;
+const CARDS_PER_PAGE = GRID_COLS * GRID_ROWS;
+
 export class LevelSelectMenu extends UIComponent {
   private levelCards: Container[] = [];
   private cardsLayer: Container;
   private sectionLabel: Text;
+  private pageLabel: Text;
+  private prevButton: Container;
+  private nextButton: Container;
+  private page = 0;
+  private lastLevels: LevelData[] = [];
+  private lastProgress: LevelProgressInfo | undefined;
   private onLevelSelectCallback: ((levelId: string) => void) | null = null;
   private onBackCallback: (() => void) | null = null;
+  private onEditCustomCallback: ((levelId: string) => void) | null = null;
+  private onDeleteCustomCallback: ((levelId: string) => void) | null = null;
 
   constructor() {
     super();
@@ -70,9 +82,52 @@ export class LevelSelectMenu extends UIComponent {
     footer.anchor.set(1, 0.5);
     footer.position.set(w - 40, h - 48);
     this.addChild(footer);
+
+    // Paging, shown only when there are more levels than fit on one screen
+    this.prevButton = MetalUI.createMetalButton({
+      label: '< PREV',
+      variant: 'neutral',
+      width: 110,
+      height: 40,
+      fontSize: 14,
+      onClick: () => this.goToPage(this.page - 1),
+    });
+    this.prevButton.position.set(w / 2 - 190, h - 68);
+    this.addChild(this.prevButton);
+
+    this.nextButton = MetalUI.createMetalButton({
+      label: 'NEXT >',
+      variant: 'neutral',
+      width: 110,
+      height: 40,
+      fontSize: 14,
+      onClick: () => this.goToPage(this.page + 1),
+    });
+    this.nextButton.position.set(w / 2 + 80, h - 68);
+    this.addChild(this.nextButton);
+
+    this.pageLabel = new Text({
+      text: '',
+      style: {
+        fontFamily: UI_FONTS.MONO,
+        fontSize: 12,
+        fill: UI_COLORS.TEXT_MUTED,
+        letterSpacing: 2,
+      },
+    });
+    this.pageLabel.anchor.set(0.5, 0.5);
+    this.pageLabel.position.set(w / 2, h - 48);
+    this.addChild(this.pageLabel);
+  }
+
+  private goToPage(page: number): void {
+    this.page = page;
+    this.updateLevels(this.lastLevels, this.lastProgress);
   }
 
   public updateLevels(levels: LevelData[], progress?: LevelProgressInfo): void {
+    this.lastLevels = levels;
+    this.lastProgress = progress;
     for (const card of this.levelCards) {
       card.destroy({ children: true });
     }
@@ -85,13 +140,19 @@ export class LevelSelectMenu extends UIComponent {
     const hasCustom = custom.length > 0;
     this.sectionLabel.text = hasCustom ? 'CAMPAIGN SECTORS  ·  CUSTOM OPS' : 'CAMPAIGN SECTORS';
 
-    campaign.forEach((level, index) => {
-      this.createLevelCard(level, index, false, progress);
+    const ordered = [...campaign, ...custom];
+    const pageCount = Math.max(1, Math.ceil(ordered.length / CARDS_PER_PAGE));
+    this.page = Math.min(Math.max(0, this.page), pageCount - 1);
+    const start = this.page * CARDS_PER_PAGE;
+
+    ordered.slice(start, start + CARDS_PER_PAGE).forEach((level, index) => {
+      this.createLevelCard(level, index, level.id.startsWith('custom_'), progress);
     });
 
-    custom.forEach((level, index) => {
-      this.createLevelCard(level, campaign.length + index, true, progress);
-    });
+    const paged = pageCount > 1;
+    this.prevButton.visible = paged && this.page > 0;
+    this.nextButton.visible = paged && this.page < pageCount - 1;
+    this.pageLabel.text = paged ? `PAGE ${this.page + 1} / ${pageCount}` : '';
   }
 
   private createLevelCard(
@@ -102,7 +163,7 @@ export class LevelSelectMenu extends UIComponent {
   ): void {
     const cardW = UI_LAYOUT.LEVEL_CARD_WIDTH;
     const cardH = UI_LAYOUT.LEVEL_CARD_HEIGHT;
-    const cols = 4;
+    const cols = GRID_COLS;
     const gapX = 24;
     const gapY = 20;
     const gridWidth = cols * cardW + (cols - 1) * gapX;
@@ -136,9 +197,37 @@ export class LevelSelectMenu extends UIComponent {
       card.alpha = 0.45;
       card.cursor = 'not-allowed';
     }
+    if (isCustom) {
+      this.addCustomCardButtons(card, level.id, cardW);
+    }
     card.position.set(x, y);
     this.cardsLayer.addChild(card);
     this.levelCards.push(card);
+  }
+
+  /** Small EDIT / DEL buttons in the card's top-right corner (they stop the click reaching the card). */
+  private addCustomCardButtons(card: Container, levelId: string, cardW: number): void {
+    const edit = MetalUI.createMetalButton({
+      label: 'EDIT',
+      variant: 'neutral',
+      width: 44,
+      height: 22,
+      fontSize: 10,
+      onClick: () => this.onEditCustomCallback?.(levelId),
+    });
+    edit.position.set(cardW - 98, 6);
+    card.addChild(edit);
+
+    const del = MetalUI.createMetalButton({
+      label: 'DEL',
+      variant: 'danger',
+      width: 44,
+      height: 22,
+      fontSize: 10,
+      onClick: () => this.onDeleteCustomCallback?.(levelId),
+    });
+    del.position.set(cardW - 50, 6);
+    card.addChild(del);
   }
 
   public update(_deltaTime: number): void {
@@ -159,5 +248,13 @@ export class LevelSelectMenu extends UIComponent {
 
   public setBackCallback(callback: () => void): void {
     this.onBackCallback = callback;
+  }
+
+  public setEditCustomCallback(callback: (levelId: string) => void): void {
+    this.onEditCustomCallback = callback;
+  }
+
+  public setDeleteCustomCallback(callback: (levelId: string) => void): void {
+    this.onDeleteCustomCallback = callback;
   }
 }

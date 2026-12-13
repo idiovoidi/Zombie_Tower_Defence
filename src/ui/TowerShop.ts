@@ -267,7 +267,7 @@ export class TowerShop extends UIComponent {
     button.addChild(costLabel);
 
     const cost = new Text({
-      text: `$${stats.cost}`,
+      text: `$${this.towerManager.getTowerCost(type)}`,
       style: {
         fontFamily: 'Courier New, monospace',
         fontSize: 14,
@@ -649,6 +649,15 @@ export class TowerShop extends UIComponent {
     // Update logic if needed
   }
 
+  /** Re-read tower prices (camp discount) and redraw the shop. */
+  public refreshCosts(): void {
+    const money = this.lastAffordabilityMoney;
+    this.lastAffordabilityMoney = null;
+    if (money !== null) {
+      this.updateAffordability(money);
+    }
+  }
+
   // Update button affordability based on current money
   public updateAffordability(currentMoney: number): void {
     if (this.lastAffordabilityMoney === currentMoney) {
@@ -662,9 +671,13 @@ export class TowerShop extends UIComponent {
         return;
       }
 
-      const canAfford = currentMoney >= stats.cost;
+      const cost = this.towerManager.getTowerCost(type);
+      const canAfford = currentMoney >= cost;
       const led = button.led;
       const costText = button.costText;
+      if (costText) {
+        costText.text = `$${cost}`;
+      }
 
       if (canAfford) {
         // Can afford - normal appearance

@@ -3,7 +3,7 @@ import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import { UI_DIMENSIONS } from '../config/visualConstants';
 import { customMapStore, syncCustomMapsToManagers } from '../customMaps';
-import { CampUpgradeManager } from '../managers/CampUpgradeManager';
+import { type CustomMapDocument, customLevelId, customMapKey } from '../customMaps/types';
 import type { GameManager } from '../managers/GameManager';
 import type { TimeControlManager } from '../managers/TimeControlManager';
 import { BottomBar } from '../ui/BottomBar';
@@ -81,6 +81,21 @@ export function createUI(
   uiManager.registerComponent('mapEditorScreen', mapEditorScreen);
   mapEditorScreen.hide();
 
+  // Back returns to the screen the editor was opened from (not a stale Game Over / Victory)
+  let mapEditorReturnState: string = GameConfig.GAME_STATES.MAIN_MENU;
+  const openMapEditor = (doc?: CustomMapDocument): void => {
+    const from = uiManager.getCurrentState();
+    if (from && from !== GameConfig.GAME_STATES.MAP_EDITOR) {
+      mapEditorReturnState = from;
+    }
+    if (doc) {
+      mapEditorScreen.loadDocument(doc); // keeps the id, so saving updates this map
+    } else {
+      mapEditorScreen.newDocument();
+    }
+    uiManager.setState(GameConfig.GAME_STATES.MAP_EDITOR);
+  };
+
   const gameOverScreen = new GameOverScreen();
   uiManager.registerComponent('gameOverScreen', gameOverScreen);
 
@@ -127,8 +142,7 @@ export function createUI(
   debugInfoPanel.setMapSelectCallback(() => debugTestUIManager.openMapSelectPanel());
   debugInfoPanel.setMapCreatorCallback(() => {
     DebugUtils.debug('Opening map creator from debug panel');
-    mapEditorScreen.newDocument();
-    uiManager.setState(GameConfig.GAME_STATES.MAP_EDITOR);
+    openMapEditor();
   });
 
   debugTestUIManager.setAIToggleCallback((enabled: boolean) => {
@@ -143,11 +157,13 @@ export function createUI(
     debugInfoPanel.hide();
   }
 
-  const campUpgradeManager = new CampUpgradeManager();
+  const campUpgradeManager = gameManager.getCampUpgradeManager();
   const campUpgradePanel = new CampUpgradePanel();
   campUpgradePanel.setCampUpgradeManager(campUpgradeManager);
   uiManager.registerComponent('campUpgradePanel', campUpgradePanel);
   campUpgradePanel.hide();
+  // Training Grounds changes tower prices: refresh the shop's cost labels
+  campUpgradeManager.onPurchase(() => towerShop.refreshCosts());
 
   campUpgradePanel.setUpgradeCallback((upgradeId: string, cost: number) => {
     if (gameManager.getMoney() >= cost) {
@@ -225,14 +241,14 @@ export function createUI(
 
   mainMenu.setMapCreatorCallback(() => {
     DebugUtils.debug('Opening map creator');
-    mapEditorScreen.newDocument();
-    uiManager.setState(GameConfig.GAME_STATES.MAP_EDITOR);
+    openMapEditor();
   });
 
   mapEditorScreen.setBackCallback(() => {
-    // Return to whatever gameplay/menu state the game is in (works with SKIP_MENU).
-    const resumeState = gameManager.getCurrentState() || GameConfig.GAME_STATES.MAIN_MENU;
-    uiManager.setState(resumeState);
+    if (mapEditorReturnState === GameConfig.GAME_STATES.LEVEL_SELECT) {
+      refreshLevelSelect(); // show renamed / newly saved maps
+    }
+    uiManager.setState(mapEditorReturnState);
   });
 
   mapEditorScreen.setDefaultWaveProvider(wave =>
@@ -245,6 +261,25 @@ export function createUI(
     uiManager.setState(gameManager.getCurrentState());
     setupCampClickCallback(gameManager, campUpgradePanel);
     pushHudAfterPlayStart();
+  });
+
+  levelSelectMenu.setEditCustomCallback((levelId: string) => {
+    const doc = customMapStore.get(levelId.slice('custom_'.length));
+    if (doc) {
+      openMapEditor(doc);
+    }
+  });
+
+  levelSelectMenu.setDeleteCustomCallback((levelId: string) => {
+    const docId = levelId.slice('custom_'.length);
+    const doc = customMapStore.get(docId);
+    if (!doc || !window.confirm(`Delete custom map "${doc.name}"? This can't be undone.`)) {
+      return;
+    }
+    customMapStore.delete(docId);
+    gameManager.getLevelManager().unregisterLevel(customLevelId(docId));
+    gameManager.getMapManager().unregisterMap(customMapKey(docId));
+    refreshLevelSelect();
   });
 
   levelSelectMenu.setLevelSelectCallback((levelId: string) => {

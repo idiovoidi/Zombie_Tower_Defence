@@ -216,10 +216,12 @@ export class InputManager {
         event.preventDefault();
       }
 
-      if (this.pressedKeys.has(event.key)) {
+      // Track physical keys (event.code): Shift changes event.key ('1' vs '!'),
+      // so a key released after Shift would otherwise stay "held" forever.
+      if (event.repeat || this.pressedKeys.has(event.code)) {
         return;
       }
-      this.pressedKeys.add(event.key);
+      this.pressedKeys.add(event.code);
 
       if (event.key === 'Home' && this.camera) {
         this.camera.reset();
@@ -231,11 +233,18 @@ export class InputManager {
     });
 
     window.addEventListener('keyup', (event: KeyboardEvent) => {
-      this.pressedKeys.delete(event.key);
+      this.pressedKeys.delete(event.code);
 
       this.callbacks.onKeyUp.forEach(callback => {
         callback(event.key, event);
       });
+    });
+
+    // Keyups are lost while the window is unfocused: forget held keys so the camera stops panning
+    const releaseAll = (): void => this.pressedKeys.clear();
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) releaseAll();
     });
   }
 
@@ -306,6 +315,17 @@ export class InputManager {
 
   public isInGameArea(coords: InputCoordinates): boolean {
     return this.isInPlayAreaDesign(coords.design.x, coords.design.y);
+  }
+
+  /** True when the pointer is over the visible map, not the shop, info panel or bottom bar. */
+  public isOverMapView(coords: InputCoordinates): boolean {
+    const { x, y } = coords.design;
+    return (
+      x >= 0 &&
+      x <= UI_DIMENSIONS.PLAY_AREA_WIDTH &&
+      y >= 0 &&
+      y < GameConfig.SCREEN_HEIGHT - GameConfig.UI_BOTTOM_BAR_HEIGHT
+    );
   }
 
   private isInPlayAreaDesign(x: number, y: number): boolean {
