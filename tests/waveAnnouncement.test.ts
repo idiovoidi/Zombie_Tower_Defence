@@ -4,6 +4,7 @@ import {
   announceWaveStart,
   bannerPose,
   formatZombieName,
+  previewWave,
 } from '../src/ui/waveAnnouncement';
 
 describe('formatZombieName', () => {
@@ -95,5 +96,44 @@ describe('bannerPose', () => {
   test('a longer hold delays the fade', () => {
     expect(bannerPose(3, 3).alpha).toBe(1);
     expect(bannerPose(3, 2).alpha).toBeLessThan(1);
+  });
+});
+
+describe('previewWave', () => {
+  test('lists the biggest groups and merges duplicates', () => {
+    const preview = previewWave(4, [
+      { type: 'Basic', count: 6 },
+      { type: 'Fast', count: 9 },
+      { type: 'Basic', count: 5 },
+      { type: 'Tank', count: 0 },
+    ]);
+    expect(preview?.title).toBe('NEXT · WAVE 4');
+    expect(preview?.rows).toEqual([
+      { label: 'BASIC', count: 11, elite: false },
+      { label: 'FAST', count: 9, elite: false },
+    ]);
+    expect(preview?.warning).toBeNull();
+  });
+
+  test('puts bosses first and warns about them', () => {
+    const preview = previewWave(
+      10,
+      [
+        { type: 'Basic', count: 30 },
+        { type: 'Fast', count: 20 },
+        { type: 'Armored', count: 10 },
+        { type: 'Swarm', count: 40 },
+        { type: 'Boss', count: 1 },
+      ],
+      10
+    );
+    expect(preview?.title).toBe('NEXT · FINAL WAVE 10');
+    expect(preview?.rows[0]).toEqual({ label: 'BOSS', count: 1, elite: true });
+    expect(preview?.rows).toHaveLength(4);
+    expect(preview?.warning).toBe('BOSS INCOMING');
+  });
+
+  test('has nothing to show after the last wave', () => {
+    expect(previewWave(11, [{ type: 'Basic', count: 5 }], 10)).toBeNull();
   });
 });

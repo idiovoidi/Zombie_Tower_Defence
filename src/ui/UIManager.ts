@@ -22,6 +22,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: false,
     victoryScreen: false,
     timeControlUI: false,
+    nextWavePreview: false,
   },
   [GameConfig.GAME_STATES.LEVEL_SELECT]: {
     mainMenu: false,
@@ -35,6 +36,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: false,
     victoryScreen: false,
     timeControlUI: false,
+    nextWavePreview: false,
   },
   [GameConfig.GAME_STATES.MAP_EDITOR]: {
     mainMenu: false,
@@ -48,6 +50,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: false,
     victoryScreen: false,
     timeControlUI: false,
+    nextWavePreview: false,
   },
   [GameConfig.GAME_STATES.PLAYING]: {
     mainMenu: false,
@@ -61,6 +64,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: false,
     victoryScreen: false,
     timeControlUI: true,
+    nextWavePreview: true,
   },
   [GameConfig.GAME_STATES.WAVE_COMPLETE]: {
     mainMenu: false,
@@ -74,6 +78,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: false,
     victoryScreen: false,
     timeControlUI: true,
+    nextWavePreview: true,
   },
   [GameConfig.GAME_STATES.PAUSED]: {
     mainMenu: false,
@@ -87,6 +92,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: false,
     victoryScreen: false,
     timeControlUI: true,
+    nextWavePreview: true,
   },
   [GameConfig.GAME_STATES.GAME_OVER]: {
     mainMenu: false,
@@ -100,6 +106,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: true,
     victoryScreen: false,
     timeControlUI: false,
+    nextWavePreview: false,
   },
   [GameConfig.GAME_STATES.VICTORY]: {
     mainMenu: false,
@@ -113,6 +120,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     gameOverScreen: false,
     victoryScreen: true,
     timeControlUI: false,
+    nextWavePreview: false,
   },
 };
 

@@ -15,6 +15,7 @@ import { LevelSelectMenu } from '../ui/LevelSelectMenu';
 import { MainMenu } from '../ui/MainMenu';
 import { MapEditorScreen } from '../ui/MapEditorScreen';
 import { MoneyAnimation } from '../ui/MoneyAnimation';
+import { NextWavePreview } from '../ui/NextWavePreview';
 import { TimeControlUI } from '../ui/TimeControlUI';
 import { TowerInfoPanel } from '../ui/TowerInfoPanel';
 import { TowerShop } from '../ui/TowerShop';
@@ -22,7 +23,7 @@ import { MetalUI } from '../ui/theme/MetalUI';
 import { UIManager } from '../ui/UIManager';
 import { VictoryScreen } from '../ui/VictoryScreen';
 import { WaveBanner } from '../ui/WaveBanner';
-import { announceWaveClear, announceWaveStart } from '../ui/waveAnnouncement';
+import { announceWaveClear, announceWaveStart, previewWave } from '../ui/waveAnnouncement';
 import { DebugUtils } from '../utils/DebugUtils';
 import { GameEvents } from '../utils/EventBus';
 import { VisualEffects } from '../utils/VisualEffects';
@@ -39,6 +40,7 @@ export interface UIContext {
   gameOverScreen: GameOverScreen;
   victoryScreen: VictoryScreen;
   waveBanner: WaveBanner;
+  nextWavePreview: NextWavePreview;
   mainMenu: MainMenu;
   levelSelectMenu: LevelSelectMenu;
   mapEditorScreen: MapEditorScreen;
@@ -104,6 +106,10 @@ export function createUI(
 
   const waveBanner = new WaveBanner();
   uiManager.registerComponent('waveBanner', waveBanner);
+
+  const nextWavePreview = new NextWavePreview();
+  uiManager.registerComponent('nextWavePreview', nextWavePreview);
+  nextWavePreview.hide();
 
   const towerManager = gameManager.getTowerManager();
   const towerShop = new TowerShop(towerManager);
@@ -406,6 +412,7 @@ export function createUI(
     gameOverScreen,
     victoryScreen,
     waveBanner,
+    nextWavePreview,
     mainMenu,
     levelSelectMenu,
     mapEditorScreen,
@@ -445,6 +452,24 @@ export function syncGameHud(gameManager: GameManager, ui: UIContext): void {
   } else {
     ui.bottomBar.hideNextWaveButton();
   }
+  refreshNextWavePreview(gameManager, ui);
+}
+
+/** Final (scaled) zombie counts for a wave, as the spawner will produce them. */
+function waveGroupCounts(gameManager: GameManager, wave: number) {
+  const waveManager = gameManager.getWaveManager();
+  return waveManager.getZombiesForWave(wave).map(group => ({
+    type: group.type,
+    count: waveManager.calculateZombieCount(group.count, wave, group.type),
+  }));
+}
+
+/** The upcoming wave is always the current one + 1 (the counter advances when a wave starts). */
+function refreshNextWavePreview(gameManager: GameManager, ui: UIContext): void {
+  const next = gameManager.getWave() + 1;
+  ui.nextWavePreview.setPreview(
+    previewWave(next, waveGroupCounts(gameManager, next), gameManager.getCurrentLevel()?.totalWaves)
+  );
 }
 
 /**
@@ -475,20 +500,13 @@ function bindGameHudEvents(gameManager: GameManager, ui: UIContext): void {
     refreshWave();
     ui.bottomBar.hideNextWaveButton();
 
-    const waveManager = gameManager.getWaveManager();
-    ui.waveBanner.announce(
-      announceWaveStart(
-        wave,
-        waveManager.getZombiesForWave(wave).map(group => ({
-          type: group.type,
-          count: waveManager.calculateZombieCount(group.count, wave, group.type),
-        }))
-      )
-    );
+    ui.waveBanner.announce(announceWaveStart(wave, waveGroupCounts(gameManager, wave)));
+    refreshNextWavePreview(gameManager, ui);
   });
   eventBus.on(GameEvents.WAVE_COMPLETE, ({ wave, livesLost }) => {
     ui.bottomBar.showNextWaveButton();
     ui.waveBanner.announce(announceWaveClear(wave, livesLost));
+    refreshNextWavePreview(gameManager, ui);
   });
 
   syncGameHud(gameManager, ui);
