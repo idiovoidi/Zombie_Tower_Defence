@@ -453,6 +453,37 @@ export const PATH = {
 // ============================================================================
 // GRAVEYARD DETAILS
 // ============================================================================
+/** Survivor camp palette (salvaged wall, tents, props). Lit from the top left like the graveyard. */
+export const CAMP_DETAILS = {
+  DIRT: 0x4f3e2c,
+  DIRT_WORN: 0x60503b,
+  DIRT_EDGE: 0x3a2d20,
+  GRASS: 0x4d5c30,
+  DUCKBOARD: 0x7a6244,
+  PUDDLE: 0x2b3440,
+  TIN: 0x6e7276,
+  RUST_SHEET: 0x7a4e30,
+  RUST_BLOOM: 0x9a5a2a,
+  BOARD: 0x6f5638,
+  POST: 0x5a4630,
+  LOG: 0x6b4f33,
+  LOG_DARK: 0x4f3a26,
+  STAKE_TIP: 0xc8b08a,
+  LANTERN_GLASS: 0xffd27a,
+  TENT: 0x5f6e36,
+  TENT_POLE: 0x3f3a2c,
+  CANVAS: 0xe2dcc4,
+  TARP: 0x4c5a3a,
+  CRATE: 0x8a6a45,
+  AMMO_BOX: 0x4f5a34,
+  BARREL: 0x3b6a8a,
+  SANDBAG: 0x9a8460,
+  STONE: 0x6c6a64,
+  FLAG: 0x3f7a3a,
+  FLAG_STRIPE: 0xe8e2cc,
+  GUN: 0x2e3032,
+};
+
 export const GRAVEYARD_DETAILS = {
   // Position
   X: 20,
