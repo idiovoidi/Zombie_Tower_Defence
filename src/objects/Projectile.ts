@@ -31,7 +31,6 @@ export class Projectile extends Container {
   private travelProgress = 0;
   private arcHeight = 80; // Height of the arc
   private upgradeLevel = 1; // Tower upgrade level for scaling effects
-  private isHitEffectActive = false;
   private knockbackForce = 0; // Knockback force in pixels (0 = no knockback)
 
   constructor(
@@ -83,7 +82,6 @@ export class Projectile extends Container {
     this.projectileType = projectileType;
     this.target = target;
     this.isActive = true;
-    this.isHitEffectActive = false;
     this.travelProgress = 0;
     this.rotation = 0;
     this.visual.alpha = 1;
@@ -417,14 +415,12 @@ export class Projectile extends Container {
           this.parent.addChild(new ImpactEffect(this.position.x, this.position.y, 'tesla', 100));
         }
         this.isActive = false;
-        this.isHitEffectActive = true;
         break;
       default:
         if (this.parent) {
           this.parent.addChild(new ImpactEffect(this.position.x, this.position.y, 'bullet', 100));
         }
         this.isActive = false;
-        this.isHitEffectActive = true;
     }
   }
 
@@ -528,7 +524,9 @@ export class Projectile extends Container {
   }
 
   public isDestroyed(): boolean {
-    return !this.isActive && !this.isHitEffectActive;
+    // The impact spark is its own object, so a bullet is done the moment it hits (keeping it
+    // around for the spark left every hit bullet on the field until the next wave)
+    return !this.isActive;
   }
 
   public getDamage(): number {
