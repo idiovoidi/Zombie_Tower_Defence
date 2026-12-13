@@ -413,7 +413,8 @@ export class TowerCombatManager implements ZombieSpatialQuery {
     damage: number
   ): void {
     const baseAngle = Math.atan2(target.position.y - spawnPos.y, target.position.x - spawnPos.x);
-    const pelletCount = 7;
+    // Slug path fires fewer, heavier pellets; Scattergun more (same total damage per blast)
+    const pelletCount = tower.getSpecialty()?.pellets ?? 7;
     const coneSpread = 0.6;
     const shotgunRange = tower.getRange();
     const damagePerPellet = damage / pelletCount;
@@ -451,7 +452,8 @@ export class TowerCombatManager implements ZombieSpatialQuery {
   ): void {
     // Calculate number of chain jumps based on upgrade level
     // Level 1: 1 target, Level 2: 2 targets, Level 3: 3 targets, etc.
-    const maxJumps = tower.getUpgradeLevel();
+    // Storm Coil adds jumps, Overcharge trades one for stronger bolts
+    const maxJumps = Math.max(1, tower.getUpgradeLevel() + (tower.getSpecialty()?.extraChain ?? 0));
     const chainRange = BalanceConstants.TESLA.CHAIN_RANGE;
     const damageReduction = BalanceConstants.TESLA.DAMAGE_PER_HOP;
 

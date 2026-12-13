@@ -757,8 +757,8 @@ export class GameManager {
   /**
    * Upgrade a tower through the economy owner (spend + mutate + events).
    */
-  public upgradeTower(tower: ITower): boolean {
-    return this.economyState.upgradeTower(tower);
+  public upgradeTower(tower: ITower, specialtyId?: string): boolean {
+    return this.economyState.upgradeTower(tower, specialtyId);
   }
 
   /**

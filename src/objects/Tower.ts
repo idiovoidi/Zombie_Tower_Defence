@@ -8,6 +8,13 @@ import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import { LIGHTING } from '../config/lightingConstants';
 import { getTowerStats, type IdleAnimationType } from '../config/towerConstants';
+import {
+  applySpecialty,
+  findSpecialty,
+  getSpecialties,
+  SPECIALTY_LEVEL,
+  type TowerSpecialty,
+} from '../config/towerSpecialties';
 import { getTowerRuntime } from '../core/towerRuntime';
 import type { TowerManager } from '../managers/TowerManager';
 import { BarrelHeatGlow } from '../renderers/effects/BarrelHeatGlow';
@@ -128,6 +135,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   /** Wall-clock timer for the place / upgrade pop (shows even while the game is paused). */
   private popInterval?: NodeJS.Timeout;
   private popRing: Graphics | null = null;
+  /** Upgrade path picked at SPECIALTY_LEVEL (null before then). */
+  private specialty: TowerSpecialty | null = null;
+  private specialtyBadge: Graphics | null = null;
   private aimBadge: Container | null = null;
   private aimBadgeLabel: Text | null = null;
 
@@ -299,11 +309,23 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     }
   }
 
+  /** Level stats from the TowerManager (so debug multipliers apply), then the specialty on top. */
+  private recalculateStats(): void {
+    const stats = applySpecialty(
+      {
+        damage: this.towerManager.calculateTowerDamage(this.type, this.upgradeLevel),
+        range: this.towerManager.calculateTowerRange(this.type, this.upgradeLevel),
+        fireRate: this.towerManager.calculateTowerFireRate(this.type, this.upgradeLevel),
+      },
+      this.specialty
+    );
+    this.damage = stats.damage;
+    this.range = stats.range;
+    this.fireRate = stats.fireRate;
+  }
+
   private initializeStats(): void {
-    // Use injected TowerManager so debug multipliers apply consistently
-    this.damage = this.towerManager.calculateTowerDamage(this.type, this.upgradeLevel);
-    this.range = this.towerManager.calculateTowerRange(this.type, this.upgradeLevel);
-    this.fireRate = this.towerManager.calculateTowerFireRate(this.type, this.upgradeLevel);
+    this.recalculateStats();
 
     // Add health component for tower durability - use centralized config
     const stats = getTowerStats(this.type);
@@ -591,8 +613,31 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   /**
    * Upgrade the tower
    */
-  public upgrade(): void {
+  /** True when the next upgrade is the one that picks an upgrade path. */
+  public needsSpecialtyChoice(): boolean {
+    return (
+      this.canUpgrade() &&
+      this.specialty === null &&
+      this.upgradeLevel + 1 >= SPECIALTY_LEVEL &&
+      getSpecialties(this.type) !== null
+    );
+  }
+
+  public getSpecialty(): TowerSpecialty | null {
+    return this.specialty;
+  }
+
+  /**
+   * Upgrade one level. The upgrade into SPECIALTY_LEVEL also picks the upgrade path; callers
+   * that don't choose (debug tools, AI) get the first path.
+   */
+  public upgrade(specialtyId?: string): void {
     if (this.canUpgrade()) {
+      if (this.needsSpecialtyChoice()) {
+        this.specialty =
+          findSpecialty(this.type, specialtyId ?? null) ?? getSpecialties(this.type)?.[0] ?? null;
+        this.updateSpecialtyBadge();
+      }
       this.upgradeLevel++;
       this.applyUpgradeEffects();
       this.playPop('upgrade');
@@ -603,10 +648,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
    * Apply effects of an upgrade
    */
   private applyUpgradeEffects(): void {
-    // Recalculate stats based on upgrade level
-    this.damage = this.towerManager.calculateTowerDamage(this.type, this.upgradeLevel);
-    this.range = this.towerManager.calculateTowerRange(this.type, this.upgradeLevel);
-    this.fireRate = this.towerManager.calculateTowerFireRate(this.type, this.upgradeLevel);
+    this.recalculateStats();
 
     // When upgrading, also increase health
     const healthComponent = this.getComponent<HealthComponent>('Health');
@@ -726,6 +768,27 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     this.setTargetMode(TARGET_MODES[(i + 1) % TARGET_MODES.length]);
     PlayerPrefs.setAim(this.targetMode);
     return this.targetMode;
+  }
+
+  /** Diamond on the tower's left shoulder in the path's colour, so specialised towers stand out. */
+  private updateSpecialtyBadge(): void {
+    if (!this.specialty) {
+      if (this.specialtyBadge) {
+        this.specialtyBadge.visible = false;
+      }
+      return;
+    }
+    if (!this.specialtyBadge) {
+      this.specialtyBadge = new Graphics();
+      this.specialtyBadge.position.set(-14, 18);
+      this.addChild(this.specialtyBadge);
+    }
+    this.specialtyBadge.clear();
+    this.specialtyBadge
+      .poly([0, -6, 5, 0, 0, 6, -5, 0])
+      .fill(this.specialty.color)
+      .stroke({ width: 1, color: 0x1a1a1a });
+    this.specialtyBadge.visible = true;
   }
 
   /**

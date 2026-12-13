@@ -84,7 +84,7 @@ export class EconomyState {
    * Spend for the next upgrade and apply tower.upgrade().
    * Emits MONEY_SPENT and TOWER_UPGRADED. Caller refreshes placement visuals.
    */
-  public upgradeTower(tower: ITower): boolean {
+  public upgradeTower(tower: ITower, specialtyId?: string): boolean {
     if (!tower.canUpgrade()) {
       return false;
     }
@@ -94,7 +94,7 @@ export class EconomyState {
       return false;
     }
 
-    tower.upgrade();
+    tower.upgrade(specialtyId);
 
     this.eventBus.emit(GameEvents.TOWER_UPGRADED, {
       type: tower.getType(),

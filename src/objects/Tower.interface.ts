@@ -7,7 +7,7 @@ export interface ITower {
   getMaxUpgradeLevel(): number;
   getUpgradeCost(): number;
   canUpgrade(): boolean;
-  upgrade(): void;
+  upgrade(specialtyId?: string): void;
   getDamage(): number;
   getRange(): number;
   getFireRate(): number;

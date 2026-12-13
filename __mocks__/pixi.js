@@ -44,6 +44,7 @@ const mockGraphics = vi.fn().mockImplementation(function () {
     roundRect: vi.fn().mockReturnThis(),
     moveTo: vi.fn().mockReturnThis(),
     lineTo: vi.fn().mockReturnThis(),
+    poly: vi.fn().mockReturnThis(),
     position: { set: vi.fn(), x: 0, y: 0 },
     alpha: 1,
     rotation: 0,

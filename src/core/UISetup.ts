@@ -407,12 +407,12 @@ export function createUI(
   // Tower info panel callbacks — economy owns spend/upgrade/sell; analytics listens on EventBus
   towerInfoPanel.setEconomyState(gameManager.getEconomyState());
 
-  towerInfoPanel.setUpgradeCallback(() => {
+  towerInfoPanel.setUpgradeCallback((specialtyId?: string) => {
     const tower = placementManager.getSelectedTower();
     if (!tower) {
       return;
     }
-    if (gameManager.upgradeTower(tower)) {
+    if (gameManager.upgradeTower(tower, specialtyId)) {
       placementManager.refreshSelectedTowerVisuals();
       towerInfoPanel.showTowerInfo(tower);
       DebugUtils.debug(`Tower upgraded to level ${tower.getUpgradeLevel()}`);
