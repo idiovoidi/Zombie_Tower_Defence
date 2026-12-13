@@ -150,12 +150,13 @@ describe('Boss calls in a horde', () => {
     });
 
     boss.update(6000);
-    expect(spawned).toHaveLength(0); // not straight away
+    expect(spawned).toHaveLength(0); // not straight away, but it roars as it arrives
+    expect(heard).toEqual([expect.objectContaining({ kind: 'arrive' })]);
     boss.update(1500);
 
     expect(boss.getHordeCallsMade()).toBe(1);
-    expect(heard).toEqual([expect.objectContaining({ kind: 'horde', count: 2 })]);
-    expect(abilityCalls).toEqual(['horde']);
+    expect(heard[1]).toEqual(expect.objectContaining({ kind: 'horde', count: 2 }));
+    expect(abilityCalls).toEqual(['arrive', 'horde']);
     expect(spawned).toHaveLength(2);
     for (const s of spawned) {
       expect(Math.hypot(s.x - boss.position.x, s.y - boss.position.y)).toBeLessThan(30);
@@ -259,7 +260,10 @@ describe('Sound effects', () => {
     audio.raw.currentTime += 0.1;
     expect(sound.play('shot_MachineGun', 100)).toBe(true);
 
+    const heardMute: boolean[] = [];
+    sound.onMuteChange(m => heardMute.push(m));
     sound.toggleMute();
+    expect(heardMute).toEqual([true]);
     audio.raw.currentTime += 1;
     expect(sound.play('explosion')).toBe(false);
     sound.toggleMute();

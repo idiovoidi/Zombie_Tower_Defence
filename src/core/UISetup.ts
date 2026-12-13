@@ -116,7 +116,7 @@ export function createUI(
   towerInfoPanel.position.set(screenWidth - shopWidth, screenHeight - towerInfoPanelHeight);
   uiManager.registerComponent('towerInfoPanel', towerInfoPanel);
 
-  const timeControlUI = new TimeControlUI(timeControlManager);
+  const timeControlUI = new TimeControlUI(timeControlManager, gameManager.getSoundManager());
   const timeControlWidth = timeControlUI.getControlWidth();
   timeControlUI.position.set(screenWidth - shopWidth - timeControlWidth - 10, 10);
   uiManager.registerComponent('timeControlUI', timeControlUI);

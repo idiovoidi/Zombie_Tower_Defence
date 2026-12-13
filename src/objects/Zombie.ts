@@ -15,6 +15,7 @@ import { lightCastTint } from '../renderers/lighting/zombieLighting';
 import { ZombieRendererFactory } from '../renderers/zombies';
 import type { BaseZombieRenderer } from '../renderers/zombies/BaseZombieRenderer';
 import type { IZombieRenderer, ZombieRenderState } from '../renderers/zombies/ZombieRenderer';
+import type { ZombieAbilityKind } from '../utils/EventBus';
 import { LateralStagger } from '../utils/WalkStagger';
 import { ZombieStats } from '../utils/ZombieStats';
 import { GameObject } from './GameObject';
@@ -337,7 +338,7 @@ export class Zombie extends GameObject {
   }
 
   /** Play an elite ability tell (pose + particles) on the renderer, if it has one. */
-  protected playAbilityAnimation(kind: 'horde' | 'raise'): void {
+  protected playAbilityAnimation(kind: ZombieAbilityKind): void {
     this.renderer?.playAbility?.(kind);
   }
 

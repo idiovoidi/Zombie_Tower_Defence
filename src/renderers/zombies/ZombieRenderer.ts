@@ -1,5 +1,6 @@
 import type { Container, Graphics } from 'pixi.js';
 import type { LimbFlags, LimbId } from '../../components/LimbState';
+import type { ZombieAbilityKind } from '../../utils/EventBus';
 
 export interface ZombieRenderState {
   position: { x: number; y: number };
@@ -25,8 +26,8 @@ export interface IZombieRenderer {
   destroy(): void;
   reset(): void;
   showBurningEffect?(): void;
-  /** Elite ability tell: 'horde' = boss roars, 'raise' = necro tank lifts its arms. */
-  playAbility?(kind: 'horde' | 'raise'): void;
+  /** Elite ability tell: the boss roars ('arrive', 'horde'), the necro tank lifts its arms ('raise'). */
+  playAbility?(kind: ZombieAbilityKind): void;
   stopBurningEffect?(): void;
   updateBurningEffect?(deltaTime: number): void;
   /** Gore burst + stump when a limb is lost while alive */

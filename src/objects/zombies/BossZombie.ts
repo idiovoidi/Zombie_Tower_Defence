@@ -23,6 +23,7 @@ export class BossZombie extends Zombie {
   private callTimerMs = 0;
   private nextCallMs = FIRST_CALL_MS;
   private callsMade = 0;
+  private announced = false;
 
   constructor(x: number, y: number, wave: number) {
     super(GameConfig.ZOMBIE_TYPES.BOSS, x, y, wave);
@@ -41,10 +42,22 @@ export class BossZombie extends Zombie {
     this.callTimerMs = 0;
     this.nextCallMs = FIRST_CALL_MS;
     this.callsMade = 0;
+    this.announced = false;
   }
 
   public override update(deltaTime: number): void {
     super.update(deltaTime);
+    if (!this.announced && !this.getIsDying()) {
+      // Roar on arrival so the player knows the boss is here before it reaches the towers
+      this.announced = true;
+      this.playAbilityAnimation('arrive');
+      EventBus.getInstance().emit(GameEvents.ZOMBIE_ABILITY, {
+        kind: 'arrive',
+        x: this.position.x,
+        y: this.position.y,
+        count: 0,
+      });
+    }
     if (this.getIsDying() || !this.abilityContext || this.callsMade >= MAX_CALLS) {
       return;
     }

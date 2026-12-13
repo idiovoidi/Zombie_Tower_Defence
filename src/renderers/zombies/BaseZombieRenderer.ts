@@ -1,5 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import type { LimbFlags, LimbId } from '../../components/LimbState';
+import type { ZombieAbilityKind } from '../../utils/EventBus';
 import { createSeededRandom } from '../../utils/seededRandom';
 import { multiplyTint } from '../lighting/zombieLighting';
 import { getFlashFilter } from './damageFlash';
@@ -865,7 +866,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
   }
 
   /** Elite ability tell: the cast pose plus a burst (a decay cloud for the raise, a red spray for the roar). */
-  playAbility(kind: 'horde' | 'raise'): void {
+  playAbility(kind: ZombieAbilityKind): void {
     this.animator.castAbility();
     if (kind === 'raise') {
       this.particles.emit(ParticleType.DECAY_CLOUD, 0, -4, {
@@ -874,7 +875,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
         lifetime: 1100,
         size: 6,
       });
-    } else {
+    } else if (kind === 'horde') {
       this.particles.emit(ParticleType.BLOOD_MIST, 0, -14, {
         count: 12,
         velocity: 70,

@@ -12,6 +12,13 @@ import { UIComponent } from './UIComponent';
 /**
  * TimeControlUI — apocalyptic command strip for pause / speed.
  */
+/** The bits of the sound manager the rail needs (kept structural so the UI doesn't own audio). */
+interface SoundToggle {
+  isMuted(): boolean;
+  toggleMute(): boolean;
+  onMuteChange(listener: (muted: boolean) => void): void;
+}
+
 export class TimeControlUI extends UIComponent {
   private timeControlManager: TimeControlManager;
   private pauseButton!: Container & { bg: Graphics; labelText: Text };
@@ -19,15 +26,19 @@ export class TimeControlUI extends UIComponent {
   private normalSpeedButton!: Container & { bg: Graphics; labelText: Text };
   private fastSpeedButton!: Container & { bg: Graphics; labelText: Text };
   private veryFastSpeedButton!: Container & { bg: Graphics; labelText: Text };
+  private soundButton: (Container & { bg: Graphics; labelText: Text }) | null = null;
+  private readonly sound: SoundToggle | null;
   private statusText!: Text;
   private buttonSize = 36;
   private buttonSpacing = 6;
   private railPadding = 6;
 
-  constructor(timeControlManager: TimeControlManager) {
+  constructor(timeControlManager: TimeControlManager, sound: SoundToggle | null = null) {
     super();
     this.timeControlManager = timeControlManager;
+    this.sound = sound;
     this.createUI();
+    this.sound?.onMuteChange(() => this.paintSoundButton());
 
     this.timeControlManager.setOnStateChangeCallback(state => {
       this.updateUI(state);
@@ -35,7 +46,7 @@ export class TimeControlUI extends UIComponent {
   }
 
   private createUI(): void {
-    const count = 5;
+    const count = this.getButtonCount();
     const railWidth =
       this.railPadding * 2 + count * this.buttonSize + (count - 1) * this.buttonSpacing;
     const railHeight = this.buttonSize + this.railPadding * 2 + 18;
@@ -91,6 +102,18 @@ export class TimeControlUI extends UIComponent {
     });
     this.veryFastSpeedButton.position.set(x, y);
     this.addChild(this.veryFastSpeedButton);
+
+    if (this.sound) {
+      x += this.buttonSize + this.buttonSpacing;
+      const sound = this.sound;
+      this.soundButton = MetalUI.createControlButton('SND', this.buttonSize, () => {
+        sound.toggleMute();
+      });
+      this.soundButton.labelText.style.fontSize = 11;
+      this.soundButton.position.set(x, y);
+      this.addChild(this.soundButton);
+      this.paintSoundButton();
+    }
 
     this.statusText = new Text({
       text: '',
@@ -204,8 +227,22 @@ export class TimeControlUI extends UIComponent {
     }
   }
 
+  /** Sound button: lit with SND while sound is on, dim with OFF when muted (also follows the V key). */
+  private paintSoundButton(): void {
+    if (!this.soundButton || !this.sound) {
+      return;
+    }
+    const muted = this.sound.isMuted();
+    this.soundButton.labelText.text = muted ? 'OFF' : 'SND';
+    this.paintButton(this.soundButton, !muted);
+  }
+
+  private getButtonCount(): number {
+    return this.sound ? 6 : 5;
+  }
+
   public getControlWidth(): number {
-    const count = 5;
+    const count = this.getButtonCount();
     return this.railPadding * 2 + count * this.buttonSize + (count - 1) * this.buttonSpacing;
   }
 

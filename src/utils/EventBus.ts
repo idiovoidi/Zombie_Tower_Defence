@@ -148,8 +148,11 @@ export type GameEventPayloadMap = {
   /** A grenade (or other blast) went off. */
   [GameEvents.EXPLOSION]: { x: number; y: number; radius: number };
   /** An elite zombie used an ability: the boss calls a horde, the necro tank raises corpses. */
-  [GameEvents.ZOMBIE_ABILITY]: { kind: 'horde' | 'raise'; x: number; y: number; count: number };
+  [GameEvents.ZOMBIE_ABILITY]: { kind: ZombieAbilityKind; x: number; y: number; count: number };
 };
+
+/** Elite tells: the boss roars on arrival and when it calls a horde; the necro tank raises corpses. */
+export type ZombieAbilityKind = 'arrive' | 'horde' | 'raise';
 
 type EmitArgs<K extends GameEventType> = GameEventPayloadMap[K] extends undefined
   ? [event: K, payload?: undefined]

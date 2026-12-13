@@ -62,6 +62,7 @@ export class SoundManager {
   private master: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = readMuted();
+  private muteListeners: Array<(muted: boolean) => void> = [];
   private voices = 0;
   private lastPlayed = new Map<SfxName, number>();
   private subscriptions: EventSubscription[] = [];
@@ -103,8 +104,16 @@ export class SoundManager {
   }
 
   /** Toggle sound on/off (remembered between visits). Returns the new muted state. */
+  /** Called with the new muted state whenever it changes (key or button), so the UI can follow. */
+  public onMuteChange(listener: (muted: boolean) => void): void {
+    this.muteListeners.push(listener);
+  }
+
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    for (const listener of this.muteListeners) {
+      listener(this.muted);
+    }
     try {
       localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0');
     } catch {
@@ -187,7 +196,7 @@ export class SoundManager {
       bus.on(GameEvents.TOWER_UPGRADED, () => this.play('tower_upgrade')),
       bus.on(GameEvents.TOWER_SOLD, () => this.play('tower_sell')),
       bus.on(GameEvents.ZOMBIE_ABILITY, e =>
-        this.play(e.kind === 'horde' ? 'boss_roar' : 'necro_raise', e.x)
+        this.play(e.kind === 'raise' ? 'necro_raise' : 'boss_roar', e.x)
       ),
       bus.on(GameEvents.GAME_VICTORY, () => this.play('victory')),
       bus.on(GameEvents.GAME_OVER, () => this.play('game_over'))

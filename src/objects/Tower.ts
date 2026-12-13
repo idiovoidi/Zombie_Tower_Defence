@@ -674,10 +674,13 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     const upgradeBonus = stats?.barrelLengthUpgradeBonus ?? 0;
     const barrelLength = baseLength + this.upgradeLevel * upgradeBonus;
 
-    // Calculate position at barrel tip based on rotation
-    const angle = this.currentRotation - Math.PI / 2; // Subtract 90 degrees
-    const spawnX = this.position.x + Math.cos(angle) * barrelLength;
-    const spawnY = this.position.y + Math.sin(angle) * barrelLength;
+    // The barrel's local forward is +Y, so the aim direction is rotation + 90 degrees (this used to
+    // subtract 90, which put the shot behind the shooter). The drawn muzzles sit close to the
+    // pivot, so half the configured length lands just past them
+    const angle = this.currentRotation + Math.PI / 2;
+    const reach = barrelLength * 0.5;
+    const spawnX = this.position.x + Math.cos(angle) * reach;
+    const spawnY = this.position.y + Math.sin(angle) * reach;
 
     return { x: spawnX, y: spawnY };
   }
