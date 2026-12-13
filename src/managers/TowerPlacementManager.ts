@@ -323,6 +323,11 @@ export class TowerPlacementManager {
 
   // Clear all towers
   public clear(): void {
+    // Drop the selection first: the range circle lives in the shared container, not the tower,
+    // so it outlived the tower and stayed on screen after game over / level change
+    if (this.selectedTower) {
+      this.selectTower(null);
+    }
     for (const tower of this.placedTowers) {
       this.container.removeChild(tower);
       tower.destroy();
