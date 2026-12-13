@@ -1,0 +1,992 @@
+/**
+ * Playtest bot: plays the campaign in a real browser by clicking the canvas and pressing keys,
+ * the same way a person does, and keeps a report of errors, stuck states and frame times.
+ *
+ * Load the game with `?dev=1&bot=1` (dev builds: `?bot=1`). Options:
+ *   botlevels=level1,level2   only these levels (default: every campaign level, in order)
+ *   botwaves=15               stop a level after this many waves (default: endless levels only)
+ *   botspeed=4                game speed key to hold (1-4, default 4 = fastest)
+ *
+ * The report is written to a visually hidden <div id="ztd-bot-report"> (read it from the
+ * accessibility tree or `window.ztdBot.report()`). Screenshots of interesting moments are kept
+ * in memory and shown one at a time at the end; press F9 to step through them.
+ */
+import type { Application, Container } from 'pixi.js';
+import { GameConfig } from '../config/gameConfig';
+import { getSpecialties } from '../config/towerSpecialties';
+import type { UIContext } from '../core/UISetup';
+import type { GameManager } from '../managers/GameManager';
+import type { TimeControlManager } from '../managers/TimeControlManager';
+import type { Tower } from '../objects/Tower';
+
+export interface PlaytestBotContext {
+  app: Application;
+  gameManager: GameManager;
+  ui: UIContext;
+  timeControlManager: TimeControlManager;
+}
+
+interface LevelResult {
+  id: string;
+  name: string;
+  outcome: 'WON' | 'LOST' | 'STOPPED' | 'STUCK' | 'ERROR';
+  wave: number;
+  totalWaves: number | null;
+  livesLeft: number;
+  towers: number;
+  maxZombies: number;
+  avgFrameMs: number;
+  p95FrameMs: number;
+  worstFrameMs: number;
+  seconds: number;
+  note: string;
+}
+
+interface Snap {
+  label: string;
+  dataUrl: string;
+}
+
+const STATES = GameConfig.GAME_STATES;
+const PLAY_W = 1024;
+const MAP_VIEW_H = GameConfig.SCREEN_HEIGHT - GameConfig.UI_BOTTOM_BAR_HEIGHT;
+
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+type TextLike = Container & { text: string };
+const isText = (obj: Container): obj is TextLike =>
+  typeof (obj as unknown as { text?: unknown }).text === 'string' && !obj.children?.length;
+
+function isShown(obj: Container | null): boolean {
+  for (let node = obj; node; node = node.parent) {
+    if (!node.visible || node.alpha <= 0.01 || node.destroyed) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function allTexts(root: Container): TextLike[] {
+  const out: TextLike[] = [];
+  const walk = (node: Container): void => {
+    if (isText(node)) {
+      out.push(node);
+    }
+    for (const child of node.children ?? []) {
+      walk(child as Container);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+export class PlaytestBot {
+  private readonly ctx: PlaytestBotContext;
+  private readonly params: URLSearchParams;
+  private readonly results: LevelResult[] = [];
+  private readonly errors: string[] = [];
+  private readonly warnings: string[] = [];
+  private readonly snaps: Snap[] = [];
+  private readonly snapTaken = new Set<string>();
+  private readonly notes: string[] = [];
+  private readonly shopTypeByIndex = new Map<number, string>();
+  private status = 'starting';
+  private frameTimes: number[] = [];
+  private lastFrame = 0;
+  private reportEl: HTMLDivElement;
+  private galleryIndex = -1;
+  private galleryEl: HTMLDivElement | null = null;
+  private placementFailures = 0;
+  private actionCount = 0;
+  private towerTypeCycle = 0;
+  private done = false;
+
+  constructor(ctx: PlaytestBotContext) {
+    this.ctx = ctx;
+    this.params = new URLSearchParams(window.location.search);
+    this.reportEl = document.createElement('div');
+    this.reportEl.id = 'ztd-bot-report';
+    this.reportEl.setAttribute('role', 'log');
+    this.reportEl.setAttribute('aria-label', 'ZTD bot report');
+    // Visually hidden, still in the accessibility tree
+    Object.assign(this.reportEl.style, {
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      overflow: 'hidden',
+      clip: 'rect(0 0 0 0)',
+      whiteSpace: 'pre',
+    });
+    document.body.appendChild(this.reportEl);
+    this.hookErrors();
+    this.hookFrames();
+    (window as unknown as { ztdBot: unknown }).ztdBot = {
+      report: () => this.reportText(),
+      results: this.results,
+      errors: this.errors,
+    };
+    window.addEventListener('keydown', e => {
+      if (e.key === 'F9' && this.galleryIndex >= 0) {
+        this.showGallery(this.galleryIndex + 1);
+      }
+    });
+    setInterval(() => this.render(), 1000);
+  }
+
+  // ---------------------------------------------------------------- reporting
+
+  private hookErrors(): void {
+    const push = (list: string[], msg: string): void => {
+      const line = msg.replace(/\s+/g, ' ').slice(0, 300);
+      if (list.length < 60 && !list.includes(line)) {
+        list.push(`[${this.where()}] ${line}`);
+      }
+    };
+    window.addEventListener('error', e => {
+      const stack = e.error instanceof Error ? (e.error.stack ?? '').split('\n')[1] : '';
+      push(this.errors, `uncaught: ${e.message} ${stack ?? ''}`);
+    });
+    window.addEventListener('unhandledrejection', e => {
+      const reason =
+        e.reason instanceof Error
+          ? `${e.reason.message} ${(e.reason.stack ?? '').split('\n')[1] ?? ''}`
+          : String(e.reason);
+      push(this.errors, `unhandled rejection: ${reason}`);
+    });
+    const origError = console.error.bind(console);
+    const origWarn = console.warn.bind(console);
+    console.error = (...args: unknown[]) => {
+      push(this.errors, `console.error: ${args.map(String).join(' ')}`);
+      origError(...args);
+    };
+    console.warn = (...args: unknown[]) => {
+      push(this.warnings, `console.warn: ${args.map(String).join(' ')}`);
+      origWarn(...args);
+    };
+  }
+
+  private hookFrames(): void {
+    const tick = (now: number): void => {
+      if (this.lastFrame) {
+        this.frameTimes.push(now - this.lastFrame);
+        if (this.frameTimes.length > 20000) {
+          this.frameTimes.splice(0, 10000);
+        }
+      }
+      this.lastFrame = now;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  private frameStats(): { avg: number; p95: number; worst: number } {
+    const t = this.frameTimes.slice(5);
+    if (!t.length) {
+      return { avg: 0, p95: 0, worst: 0 };
+    }
+    const sorted = [...t].sort((a, b) => a - b);
+    const avg = t.reduce((s, v) => s + v, 0) / t.length;
+    return {
+      avg: Math.round(avg * 10) / 10,
+      p95: Math.round(sorted[Math.floor(sorted.length * 0.95)] * 10) / 10,
+      worst: Math.round(sorted[sorted.length - 1]),
+    };
+  }
+
+  private where(): string {
+    const gm = this.ctx.gameManager;
+    return `${gm.getCurrentLevel()?.id ?? '-'} w${gm.getWave()} ${gm.getCurrentState()}`;
+  }
+
+  private reportText(): string {
+    const gm = this.ctx.gameManager;
+    const fs = this.frameStats();
+    const lines = [
+      `BOT ${this.done ? 'DONE' : 'RUNNING'} | ${this.status}`,
+      `NOW ${this.where()} money=${gm.getMoney()} lives=${gm.getLives()} towers=${gm.getTowerPlacementManager().getPlacedTowers().length} zombies=${gm.getZombieManager().getZombies().length} frame avg=${fs.avg}ms p95=${fs.p95}ms worst=${fs.worst}ms actions=${this.actionCount}`,
+      'RESULTS:',
+      ...this.results.map(
+        r =>
+          `  ${r.id} ${r.name}: ${r.outcome} wave ${r.wave}/${r.totalWaves ?? '∞'} lives=${r.livesLeft} towers=${r.towers} maxZombies=${r.maxZombies} frame avg=${r.avgFrameMs} p95=${r.p95FrameMs} worst=${r.worstFrameMs} time=${r.seconds}s ${r.note}`
+      ),
+      `ERRORS (${this.errors.length}):`,
+      ...this.errors.map(e => `  ${e}`),
+      `WARNINGS (${this.warnings.length}):`,
+      ...this.warnings.slice(0, 15).map(w => `  ${w}`),
+      `NOTES (${this.notes.length}):`,
+      ...this.notes.map(n => `  ${n}`),
+      `SNAPS (${this.snaps.length}): ${this.snaps.map((s, i) => `${i + 1}.${s.label}`).join(' ')}`,
+      this.galleryIndex >= 0
+        ? `GALLERY ${this.galleryIndex + 1}/${this.snaps.length}: ${this.snaps[this.galleryIndex]?.label ?? 'end'}`
+        : '',
+    ];
+    return lines.join('\n');
+  }
+
+  private render(): void {
+    this.reportEl.textContent = this.reportText();
+  }
+
+  private note(msg: string): void {
+    if (this.notes.length < 80) {
+      this.notes.push(`[${this.where()}] ${msg}`);
+    }
+  }
+
+  private async snap(label: string, once = true): Promise<void> {
+    if (once && this.snapTaken.has(label)) {
+      return;
+    }
+    this.snapTaken.add(label);
+    if (this.snaps.length >= 24) {
+      return;
+    }
+    try {
+      const { app } = this.ctx;
+      const canvas = app.renderer.extract.canvas({
+        target: app.stage,
+        frame: app.screen,
+      }) as HTMLCanvasElement;
+      this.snaps.push({ label, dataUrl: canvas.toDataURL('image/jpeg', 0.85) });
+    } catch (err) {
+      this.note(`snap ${label} failed: ${String(err)}`);
+    }
+  }
+
+  private showGallery(index: number): void {
+    this.galleryIndex = index;
+    if (!this.galleryEl) {
+      this.galleryEl = document.createElement('div');
+      Object.assign(this.galleryEl.style, {
+        position: 'fixed',
+        inset: '0',
+        background: '#000',
+        zIndex: '9999',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#ff0',
+        font: '16px monospace',
+      });
+      document.body.appendChild(this.galleryEl);
+    }
+    const snap = this.snaps[index];
+    this.galleryEl.innerHTML = '';
+    const caption = document.createElement('div');
+    caption.textContent = snap
+      ? `${index + 1}/${this.snaps.length}  ${snap.label}  (F9 next)`
+      : 'End of snaps';
+    this.galleryEl.appendChild(caption);
+    if (snap) {
+      const img = document.createElement('img');
+      img.src = snap.dataUrl;
+      img.style.maxWidth = '100%';
+      img.style.maxHeight = '95vh';
+      this.galleryEl.appendChild(img);
+    }
+    this.render();
+  }
+
+  // ---------------------------------------------------------------- input
+
+  private toClient(globalX: number, globalY: number): { x: number; y: number } {
+    const { app } = this.ctx;
+    const rect = app.canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (globalX * rect.width) / app.screen.width,
+      y: rect.top + (globalY * rect.height) / app.screen.height,
+    };
+  }
+
+  private worldToGlobal(x: number, y: number): { x: number; y: number } {
+    const design = this.ctx.gameManager.getCamera().worldToDesign(x, y);
+    return this.ctx.app.stage.toGlobal(design);
+  }
+
+  private worldToDesign(x: number, y: number): { x: number; y: number } {
+    return this.ctx.gameManager.getCamera().worldToDesign(x, y);
+  }
+
+  private pointer(type: string, client: { x: number; y: number }, button = 0): void {
+    const canvas = this.ctx.app.canvas;
+    const init: PointerEventInit = {
+      clientX: client.x,
+      clientY: client.y,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button,
+      buttons: type === 'pointerup' ? 0 : button === 2 ? 2 : 1,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    };
+    canvas.dispatchEvent(new PointerEvent(type, init));
+  }
+
+  private async clickGlobal(gx: number, gy: number, button = 0): Promise<void> {
+    const client = this.toClient(gx, gy);
+    this.pointer('pointermove', client);
+    await sleep(30);
+    this.pointer('pointerdown', client, button);
+    await sleep(40);
+    this.pointer('pointerup', client, button);
+    this.actionCount++;
+    await sleep(60);
+  }
+
+  private async clickObject(obj: Container): Promise<void> {
+    const b = obj.getBounds();
+    await this.clickGlobal(b.x + b.width / 2, b.y + b.height / 2);
+  }
+
+  /** Visible clickable button whose own label matches. */
+  private findButton(match: RegExp, root: Container = this.ctx.app.stage): Container | null {
+    for (const text of allTexts(root)) {
+      if (!match.test(text.text.trim()) || !isShown(text)) {
+        continue;
+      }
+      for (let node: Container | null = text.parent; node; node = node.parent) {
+        if (node.eventMode === 'static' || node.eventMode === 'dynamic') {
+          return node;
+        }
+      }
+    }
+    return null;
+  }
+
+  private async clickButton(match: RegExp, root?: Container): Promise<boolean> {
+    const button = this.findButton(match, root);
+    if (!button) {
+      return false;
+    }
+    await this.clickObject(button);
+    return true;
+  }
+
+  private async key(key: string, code: string, opts: KeyboardEventInit = {}): Promise<void> {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, ...opts }));
+    await sleep(40);
+    window.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, ...opts }));
+    this.actionCount++;
+    await sleep(80);
+  }
+
+  private async waitFor(cond: () => boolean, ms: number): Promise<boolean> {
+    const end = performance.now() + ms;
+    while (performance.now() < end) {
+      if (cond()) {
+        return true;
+      }
+      await sleep(100);
+    }
+    return cond();
+  }
+
+  // ---------------------------------------------------------------- game helpers
+
+  private state(): string {
+    return this.ctx.gameManager.getCurrentState();
+  }
+
+  private towers(): Tower[] {
+    return this.ctx.gameManager.getTowerPlacementManager().getPlacedTowers();
+  }
+
+  private inPlay(): boolean {
+    const s = this.state();
+    return s === STATES.PLAYING || s === STATES.WAVE_COMPLETE;
+  }
+
+  /** Candidate tower spots on the current map, best coverage of the path first. */
+  private spotCache = new Map<string, { x: number; y: number; score: number }[]>();
+
+  private candidateSpots(): { x: number; y: number; score: number }[] {
+    const gm = this.ctx.gameManager;
+    const levelId = gm.getCurrentLevel()?.id ?? 'none';
+    const cached = this.spotCache.get(levelId);
+    if (cached) {
+      return cached;
+    }
+    const mapManager = gm.getMapManager();
+    const segments = mapManager.getPathSegments();
+    const map = mapManager.getCurrentMap();
+    const w = map?.width ?? 1024;
+    const h = map?.height ?? 768;
+    const pathPoints: { x: number; y: number }[] = [];
+    for (const seg of segments) {
+      const len = Math.hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y);
+      const steps = Math.max(1, Math.round(len / 25));
+      for (let i = 0; i <= steps; i++) {
+        pathPoints.push({
+          x: seg.a.x + ((seg.b.x - seg.a.x) * i) / steps,
+          y: seg.a.y + ((seg.b.y - seg.a.y) * i) / steps,
+        });
+      }
+    }
+    const spots: { x: number; y: number; score: number }[] = [];
+    for (let x = 60; x <= w - 60; x += 20) {
+      for (let y = 60; y <= h - 60; y += 20) {
+        let nearest = Number.POSITIVE_INFINITY;
+        let cover = 0;
+        for (const p of pathPoints) {
+          const d = Math.hypot(p.x - x, p.y - y);
+          nearest = Math.min(nearest, d);
+          if (d < 150) {
+            cover++;
+          }
+        }
+        if (nearest >= 58 && nearest <= 130) {
+          spots.push({ x, y, score: cover });
+        }
+      }
+    }
+    spots.sort((a, b) => b.score - a.score);
+    this.spotCache.set(levelId, spots);
+    return spots;
+  }
+
+  private nextFreeSpot(): { x: number; y: number } | null {
+    const towers = this.towers().map(t => ({ x: t.x, y: t.y }));
+    for (const spot of this.candidateSpots()) {
+      if (towers.some(t => Math.hypot(t.x - spot.x, t.y - spot.y) < 68)) {
+        continue;
+      }
+      const d = this.worldToDesign(spot.x, spot.y);
+      if (d.x < 10 || d.x > PLAY_W - 10 || d.y < 10 || d.y > MAP_VIEW_H - 10) {
+        continue;
+      }
+      return spot;
+    }
+    return null;
+  }
+
+  private shopButtons(): Container[] {
+    const shop = this.ctx.ui.towerShop;
+    const out: Container[] = [];
+    const walk = (node: Container): void => {
+      if (node !== shop && node.eventMode === 'static' && node.parent) {
+        out.push(node);
+        return;
+      }
+      for (const c of node.children ?? []) {
+        walk(c as Container);
+      }
+    };
+    walk(shop);
+    return out.filter(b => allTexts(b).some(t => /^\$\d+/.test(t.text)));
+  }
+
+  /** Clicks the shop button for this tower type (learns which button is which by clicking). */
+  private async selectInShop(type: string): Promise<boolean> {
+    const shop = this.ctx.ui.towerShop;
+    const buttons = this.shopButtons();
+    for (const [index, known] of this.shopTypeByIndex) {
+      if (known === type && buttons[index]) {
+        await this.clickObject(buttons[index]);
+        return shop.getSelectedTowerType() === type;
+      }
+    }
+    for (let i = 0; i < buttons.length; i++) {
+      if (this.shopTypeByIndex.has(i)) {
+        continue;
+      }
+      await this.clickObject(buttons[i]);
+      const picked = shop.getSelectedTowerType();
+      if (picked) {
+        this.shopTypeByIndex.set(i, picked);
+      }
+      if (picked === type) {
+        return true;
+      }
+      if (picked) {
+        await this.key('Escape', 'Escape');
+      }
+    }
+    return false;
+  }
+
+  private chooseTowerType(): string | null {
+    const gm = this.ctx.gameManager;
+    const tm = gm.getTowerManager();
+    const money = gm.getMoney();
+    const order = [
+      GameConfig.TOWER_TYPES.MACHINE_GUN,
+      GameConfig.TOWER_TYPES.SHOTGUN,
+      GameConfig.TOWER_TYPES.SNIPER,
+      GameConfig.TOWER_TYPES.FLAME,
+      GameConfig.TOWER_TYPES.TESLA,
+      GameConfig.TOWER_TYPES.GRENADE,
+      GameConfig.TOWER_TYPES.SLUDGE,
+      GameConfig.TOWER_TYPES.MACHINE_GUN,
+      GameConfig.TOWER_TYPES.TESLA,
+    ].filter(t => tm.getTowerTypes().includes(t));
+    for (let i = 0; i < order.length; i++) {
+      const type = order[(this.towerTypeCycle + i) % order.length];
+      if (tm.getTowerCost(type) <= money) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  private async buildTower(): Promise<boolean> {
+    const type = this.chooseTowerType();
+    const spot = this.nextFreeSpot();
+    if (!type || !spot) {
+      return false;
+    }
+    const before = this.towers().length;
+    const selected = await this.selectInShop(type);
+    if (!selected) {
+      this.note(`shop click did not select ${type}`);
+      await this.key('Escape', 'Escape');
+      return false;
+    }
+    const g = this.worldToGlobal(spot.x, spot.y);
+    await this.clickGlobal(g.x, g.y);
+    if (this.towers().length > before) {
+      this.towerTypeCycle++;
+      this.placementFailures = 0;
+      const tower = this.towers()[this.towers().length - 1];
+      if (Math.hypot(tower.x - spot.x, tower.y - spot.y) > 6) {
+        this.note(
+          `tower landed at ${Math.round(tower.x)},${Math.round(tower.y)}, clicked ${spot.x},${spot.y}`
+        );
+      }
+      await this.snap('tower placed (build bounce)');
+      // Click away from the info panel, then pick an aim for some towers
+      if (type === GameConfig.TOWER_TYPES.SNIPER) {
+        await this.selectTower(tower);
+        await this.clickButton(/^AIM:/); // closest -> first
+        await this.clickButton(/^AIM:/); // first -> strongest
+        if (tower.getTargetMode() !== 'strongest') {
+          this.note(`AIM button left sniper on ${tower.getTargetMode()}`);
+        }
+      } else if (type === GameConfig.TOWER_TYPES.MACHINE_GUN && this.towerTypeCycle % 2 === 0) {
+        await this.selectTower(tower);
+        await this.key('t', 'KeyT');
+        if (tower.getTargetMode() !== 'first') {
+          this.note(`T key left machine gun on ${tower.getTargetMode()}`);
+        }
+      }
+      return true;
+    }
+    this.placementFailures++;
+    // Drop the spot so we don't retry it
+    const spots = this.candidateSpots();
+    const idx = spots.findIndex(s => s.x === spot.x && s.y === spot.y);
+    if (idx >= 0) {
+      spots.splice(idx, 1);
+    }
+    if (this.ctx.gameManager.getTowerPlacementManager().isInPlacementMode()) {
+      await this.key('Escape', 'Escape');
+    }
+    if (this.placementFailures === 5) {
+      this.note(`5 placement clicks in a row placed nothing (last ${spot.x},${spot.y} ${type})`);
+    }
+    return false;
+  }
+
+  private async selectTower(tower: Tower): Promise<boolean> {
+    const g = this.worldToGlobal(tower.x, tower.y);
+    await this.clickGlobal(g.x, g.y);
+    return this.ctx.gameManager.getTowerPlacementManager().getSelectedTower() === tower;
+  }
+
+  private async deselect(): Promise<void> {
+    if (this.ctx.gameManager.getTowerPlacementManager().getSelectedTower()) {
+      await this.key('Escape', 'Escape');
+      // Escape toggles pause when nothing is being placed: undo that
+      if (this.ctx.timeControlManager.getState().isPaused) {
+        await this.key('Escape', 'Escape');
+      }
+    }
+  }
+
+  private async repairOne(): Promise<boolean> {
+    const gm = this.ctx.gameManager;
+    const hurt = this.towers().find(t => t.isWrecked() || t.getHealthPercentage() < 0.5);
+    if (!hurt) {
+      return false;
+    }
+    if (hurt.isWrecked()) {
+      await this.snap('wrecked tower');
+    }
+    if (!(await this.selectTower(hurt))) {
+      return false;
+    }
+    await sleep(100);
+    const moneyBefore = gm.getMoney();
+    const clicked = await this.clickButton(/^REPAIR/);
+    if (clicked && gm.getMoney() < moneyBefore) {
+      this.note(`repaired ${hurt.getType()} (${hurt.isWrecked() ? 'still wrecked!' : 'ok'})`);
+      return true;
+    }
+    return false;
+  }
+
+  private async upgradeOne(): Promise<boolean> {
+    const gm = this.ctx.gameManager;
+    const candidates = this.towers()
+      .filter(t => t.getUpgradeLevel() < t.getMaxUpgradeLevel() && !t.isWrecked())
+      .filter(t => t.getUpgradeCost() <= gm.getMoney())
+      .sort((a, b) => a.getUpgradeLevel() - b.getUpgradeLevel());
+    const tower = candidates[0];
+    if (!tower) {
+      return false;
+    }
+    if (!(await this.selectTower(tower))) {
+      return false;
+    }
+    await sleep(80);
+    const levelBefore = tower.getUpgradeLevel();
+    if (tower.needsSpecialtyChoice()) {
+      const paths = getSpecialties(tower.getType());
+      await this.snap('upgrade path choice');
+      if (paths) {
+        const pick = paths[this.actionCount % 2];
+        const ok = await this.clickButton(
+          new RegExp(`^${pick.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i')
+        );
+        if (!ok) {
+          this.note(`no visible button for path "${pick.name}" on ${tower.getType()}`);
+        }
+      }
+    } else {
+      await this.clickButton(/^UPGRADE/);
+    }
+    if (tower.getUpgradeLevel() > levelBefore) {
+      if (tower.getSpecialty()) {
+        await this.snap('specialty tower');
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private async spend(maxTowers: number): Promise<void> {
+    for (let i = 0; i < 4 && this.inPlay(); i++) {
+      if (await this.repairOne()) {
+        continue;
+      }
+      const count = this.towers().length;
+      const wantMore = count < maxTowers;
+      if (wantMore && (await this.buildTower())) {
+        continue;
+      }
+      if (await this.upgradeOne()) {
+        continue;
+      }
+      if (!wantMore || this.placementFailures > 0) {
+        break;
+      }
+    }
+    await this.deselect();
+  }
+
+  // ---------------------------------------------------------------- level flow
+
+  private async goToLevelSelect(): Promise<boolean> {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const s = this.state();
+      if (this.ctx.ui.uiManager.getCurrentState() === STATES.LEVEL_SELECT) {
+        return true;
+      }
+      if (s === STATES.VICTORY && (await this.clickButton(/^LEVEL SELECT$/))) {
+        continue;
+      }
+      if (s === STATES.GAME_OVER && (await this.clickButton(/^MAIN MENU$/))) {
+        await sleep(300);
+        continue;
+      }
+      if (await this.clickButton(/^DEPLOY$/)) {
+        await sleep(300);
+        continue;
+      }
+      await this.clickButton(/^MAIN MENU$/);
+      await sleep(300);
+    }
+    return this.ctx.ui.uiManager.getCurrentState() === STATES.LEVEL_SELECT;
+  }
+
+  private async startLevel(levelId: string, name: string): Promise<boolean> {
+    if (!(await this.goToLevelSelect())) {
+      this.note('could not reach level select');
+      return false;
+    }
+    await sleep(300);
+    // Page through until the card shows
+    for (let page = 0; page < 4; page++) {
+      if (await this.clickButton(new RegExp(`^${name.toUpperCase()}$`))) {
+        break;
+      }
+      if (!(await this.clickButton(/^NEXT >$/))) {
+        break;
+      }
+      await sleep(200);
+    }
+    const started = await this.waitFor(
+      () => this.inPlay() && this.ctx.gameManager.getCurrentLevel()?.id === levelId,
+      5000
+    );
+    if (!started) {
+      this.note(`clicking the ${name} card did not start it`);
+    }
+    return started;
+  }
+
+  private async setSpeed(): Promise<void> {
+    const n = Math.min(4, Math.max(1, Number(this.params.get('botspeed') ?? 4)));
+    const symbols = ['!', '@', '#', '$'];
+    await this.key(symbols[n - 1], `Digit${n}`, { shiftKey: true });
+  }
+
+  private async exerciseSettings(): Promise<void> {
+    // Settings from the speed bar (OPT), then H to close and reopen, then the CLOSE button
+    if (!(await this.clickButton(/^OPT$/))) {
+      this.note('OPT button not found');
+    }
+    const open = await this.waitFor(() => this.ctx.ui.settingsPanel.isOpen(), 1500);
+    if (!open) {
+      this.note('OPT did not open settings');
+    }
+    await sleep(300);
+    await this.snap('settings and controls');
+    await this.key('h', 'KeyH');
+    if (this.ctx.ui.settingsPanel.isOpen()) {
+      this.note('H did not close settings');
+    }
+    await this.key('h', 'KeyH');
+    await this.clickButton(/^CLOSE$/);
+    if (this.ctx.ui.settingsPanel.isOpen()) {
+      this.note('CLOSE did not close settings');
+      await this.key('Escape', 'Escape');
+    }
+    if (this.ctx.timeControlManager.getState().isPaused) {
+      this.note('game still paused after closing settings');
+      await this.key('p', 'KeyP');
+    }
+    // Sound button: off then on again
+    if (await this.clickButton(/^SND$/)) {
+      if (!this.ctx.gameManager.getSoundManager().isMuted()) {
+        this.note('SND button did not mute');
+      }
+      await this.clickButton(/^OFF$/);
+    } else {
+      this.note('SND button not found');
+    }
+  }
+
+  private async playLevel(levelId: string, name: string, totalWaves: number | null): Promise<void> {
+    const gm = this.ctx.gameManager;
+    const started = performance.now();
+    this.frameTimes = [];
+    let maxZombies = 0;
+    let outcome: LevelResult['outcome'];
+    let note = '';
+    this.placementFailures = 0;
+
+    if (!(await this.startLevel(levelId, name))) {
+      this.results.push(
+        this.result(levelId, name, 'ERROR', totalWaves, 0, started, 'could not start')
+      );
+      return;
+    }
+    this.status = `playing ${name}`;
+    await sleep(500);
+    await this.snap(`${levelId} start (wave preview)`);
+    await this.setSpeed();
+    if (this.results.length === 0) {
+      await this.exerciseSettings();
+    }
+
+    const cap =
+      Number(this.params.get('botwaves') ?? 0) || (totalWaves ? Number.POSITIVE_INFINITY : 15);
+    const maxTowers = (): number => Math.min(34, 6 + gm.getWave() * 2);
+    let lastProgressAt = performance.now();
+    let lastSig = '';
+    let lastSpend = 0;
+
+    while (true) {
+      const s = this.state();
+      const zombies = gm.getZombieManager().getZombies();
+      maxZombies = Math.max(maxZombies, zombies.length);
+
+      if (s === STATES.VICTORY) {
+        outcome = 'WON';
+        await sleep(800);
+        await this.snap('victory screen');
+        break;
+      }
+      if (s === STATES.GAME_OVER) {
+        outcome = 'LOST';
+        await sleep(800);
+        await this.snap('game over screen');
+        break;
+      }
+      if (!this.inPlay() && s !== STATES.PAUSED) {
+        outcome = 'ERROR';
+        note = `left play unexpectedly (state ${s})`;
+        break;
+      }
+      if (gm.getWave() > cap || (gm.getWave() >= cap && s === STATES.WAVE_COMPLETE)) {
+        outcome = 'STOPPED';
+        note = `stopped after wave ${gm.getWave()} (cap)`;
+        break;
+      }
+
+      // Feature snaps
+      if (zombies.length >= 30) {
+        await this.snap('big wave (zombie animations)');
+      }
+      if (zombies.some(z => z.getType() === GameConfig.ZOMBIE_TYPES.BOSS)) {
+        if (zombies.some(z => z.getType() === GameConfig.ZOMBIE_TYPES.SWARM)) {
+          await this.snap('boss with swarm');
+        } else {
+          await this.snap('boss arrives');
+        }
+      }
+      if (
+        this.ctx.ui.nextWavePreview.visible &&
+        /BOSS/.test(
+          allTexts(this.ctx.ui.nextWavePreview)
+            .map(t => t.text)
+            .join(' ')
+        )
+      ) {
+        await this.snap('boss incoming preview');
+      }
+
+      // Stuck check: nothing changes for 3 real minutes while a wave is running
+      const sig = `${gm.getWave()}|${zombies.length}|${gm.getLives()}|${gm.getMoney()}`;
+      if (sig !== lastSig) {
+        lastSig = sig;
+        lastProgressAt = performance.now();
+      } else if (performance.now() - lastProgressAt > 180000) {
+        outcome = 'STUCK';
+        note = `nothing changed for 3 min (${sig}, state ${s})`;
+        await this.snap(`stuck on ${levelId}`, false);
+        break;
+      }
+
+      if (s === STATES.PAUSED || this.ctx.timeControlManager.getState().isPaused) {
+        // Something paused the game: note it once per level and resume with P
+        this.note('game was paused during play; resuming with P');
+        await this.key('p', 'KeyP');
+      }
+
+      if (performance.now() - lastSpend > 1500 || s === STATES.WAVE_COMPLETE) {
+        lastSpend = performance.now();
+        await this.spend(maxTowers());
+      }
+
+      if (this.state() === STATES.WAVE_COMPLETE) {
+        // Alternate between the NEXT WAVE button and the Space key
+        if (gm.getWave() % 2 === 0 || !(await this.clickButton(/^NEXT WAVE$/))) {
+          await this.key(' ', 'Space');
+        }
+        await sleep(200);
+      }
+      await sleep(250);
+    }
+
+    this.results.push(this.result(levelId, name, outcome, totalWaves, maxZombies, started, note));
+    this.render();
+  }
+
+  private result(
+    id: string,
+    name: string,
+    outcome: LevelResult['outcome'],
+    totalWaves: number | null,
+    maxZombies: number,
+    started: number,
+    note: string
+  ): LevelResult {
+    const gm = this.ctx.gameManager;
+    const fs = this.frameStats();
+    return {
+      id,
+      name,
+      outcome,
+      wave: gm.getWave(),
+      totalWaves,
+      livesLeft: gm.getLives(),
+      towers: this.towers().length,
+      maxZombies,
+      avgFrameMs: fs.avg,
+      p95FrameMs: fs.p95,
+      worstFrameMs: fs.worst,
+      seconds: Math.round((performance.now() - started) / 1000),
+      note,
+    };
+  }
+
+  private async leaveRun(): Promise<void> {
+    // There is no quit button mid-run: let the defence fall (sell everything) or wait out
+    const s = this.state();
+    if (s === STATES.VICTORY || s === STATES.GAME_OVER || !this.inPlay()) {
+      return;
+    }
+    location.reload();
+  }
+
+  public async run(): Promise<void> {
+    const gm = this.ctx.gameManager;
+    const lm = gm.getLevelManager();
+    const wanted = (this.params.get('botlevels') ?? '').split(',').filter(Boolean);
+    const levels = lm
+      .getAllCampaignLevels()
+      .filter(l => wanted.length === 0 || wanted.includes(l.id))
+      // Endless levels last: they only end at the wave cap, and there is no in-game quit
+      .sort((a, b) => Number(!a.totalWaves) - Number(!b.totalWaves));
+    // Test setup: open every level for this session only (not saved)
+    for (const l of levels) {
+      lm.unlockLevel(l.id);
+    }
+    const startAt = Number(sessionStorage.getItem('ztdBotNext') ?? 0);
+    const saved = sessionStorage.getItem('ztdBotResults');
+    if (saved) {
+      try {
+        this.results.push(...(JSON.parse(saved) as LevelResult[]));
+        this.errors.push(
+          ...(JSON.parse(sessionStorage.getItem('ztdBotErrors') ?? '[]') as string[])
+        );
+      } catch {
+        // ignore
+      }
+    }
+    await sleep(1500);
+    for (let i = startAt; i < levels.length; i++) {
+      const level = levels[i];
+      await this.playLevel(level.id, level.name, level.totalWaves ?? null);
+      const last = this.results[this.results.length - 1];
+      if (last?.outcome === 'STOPPED' || last?.outcome === 'STUCK') {
+        if (i + 1 < levels.length) {
+          // No in-game quit: carry results over a reload and continue with the next level
+          sessionStorage.setItem('ztdBotNext', String(i + 1));
+          sessionStorage.setItem('ztdBotResults', JSON.stringify(this.results));
+          sessionStorage.setItem('ztdBotErrors', JSON.stringify(this.errors));
+          await this.leaveRun();
+          return;
+        }
+      }
+    }
+    sessionStorage.removeItem('ztdBotNext');
+    sessionStorage.removeItem('ztdBotResults');
+    sessionStorage.removeItem('ztdBotErrors');
+    this.done = true;
+    this.status = 'finished; press F9 to step through snaps';
+    this.showGallery(0);
+  }
+}
+
+export function startPlaytestBot(ctx: PlaytestBotContext): PlaytestBot {
+  const bot = new PlaytestBot(ctx);
+  bot.run().catch(err => {
+    console.error('[bot] crashed', err);
+  });
+  return bot;
+}

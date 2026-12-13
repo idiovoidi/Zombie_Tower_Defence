@@ -135,5 +135,11 @@ function requestedDayNightSeconds(): number {
       rangeOverlay,
       refreshPathOverlay,
     });
+
+    // Playtest bot (?dev=1&bot=1): plays the campaign through the real UI. Loaded on demand.
+    if (new URLSearchParams(window.location.search).get('bot') === '1') {
+      const { startPlaytestBot } = await import('./debug/playtestBot');
+      startPlaytestBot({ app, gameManager, ui, timeControlManager });
+    }
   }
 })();
