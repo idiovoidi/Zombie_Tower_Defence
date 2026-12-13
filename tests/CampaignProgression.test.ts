@@ -42,6 +42,16 @@ describe('campaign progression (debug off)', () => {
     expect(lm.markCompleted('level1')).toEqual([]);
   });
 
+  test('a win is saved even when the next level was already open this session', () => {
+    const storage = memoryStorage();
+    const first = makeManager(storage).lm;
+    first.unlockLevel('level2'); // e.g. opened early for a test run
+    expect(first.markCompleted('level1')).not.toContain('level2');
+
+    const { lm } = makeManager(storage);
+    expect(lm.isLevelUnlocked('level2')).toBe(true);
+  });
+
   test('unknown level ids are ignored', () => {
     const { lm } = makeManager();
     expect(lm.markCompleted('nope')).toEqual([]);

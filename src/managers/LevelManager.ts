@@ -241,9 +241,14 @@ export class LevelManager {
 
     const newlyUnlocked: string[] = [];
     for (const level of this.levels.values()) {
-      if (level.unlockConditions?.previousLevel === levelId && !this.unlockedLevels.has(level.id)) {
+      if (level.unlockConditions?.previousLevel !== levelId) {
+        continue;
+      }
+      // Save the unlock even when this session already had the level open (a test or debug
+      // session can open levels early), so the win still counts next time the game loads.
+      this.progress.addUnlocked(level.id);
+      if (!this.unlockedLevels.has(level.id)) {
         this.unlockedLevels.add(level.id);
-        this.progress.addUnlocked(level.id);
         newlyUnlocked.push(level.id);
       }
     }
