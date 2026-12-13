@@ -342,6 +342,11 @@ export class Zombie extends GameObject {
     this.renderer?.playEmerge?.();
   }
 
+  /** Swing at a tower (TowerSiegeManager): the big arms-up pose, no particles. */
+  public playSmash(): void {
+    this.renderer?.playAbility?.('arrive');
+  }
+
   /** Play an elite ability tell (pose + particles) on the renderer, if it has one. */
   protected playAbilityAnimation(kind: ZombieAbilityKind): void {
     this.renderer?.playAbility?.(kind);

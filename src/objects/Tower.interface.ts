@@ -8,6 +8,10 @@ export interface ITower {
   getUpgradeCost(): number;
   canUpgrade(): boolean;
   upgrade(specialtyId?: string): void;
+  repair(): void;
+  isWrecked(): boolean;
+  getMissingHealth(): number;
+  getMaxHealth(): number;
   getDamage(): number;
   getRange(): number;
   getFireRate(): number;

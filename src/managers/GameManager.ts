@@ -40,6 +40,7 @@ import { SludgePoolManager } from './SludgePoolManager';
 import { TowerCombatManager } from './TowerCombatManager';
 import { TowerManager } from './TowerManager';
 import { TowerPlacementManager } from './TowerPlacementManager';
+import { TowerSiegeManager } from './TowerSiegeManager';
 import { WaveManager } from './WaveManager';
 import { ZombieManager } from './ZombieManager';
 
@@ -82,6 +83,7 @@ export class GameManager {
   private waveManager: WaveManager;
   private projectileManager: ProjectileManager;
   private towerCombatManager: TowerCombatManager;
+  private towerSiegeManager: TowerSiegeManager;
   private sludgePoolManager: SludgePoolManager;
 
   private viewportContainer: Container;
@@ -184,6 +186,7 @@ export class GameManager {
     );
     this.towerCombatManager = new TowerCombatManager(1024, 768, this.eventBus);
     this.sludgePoolManager = new SludgePoolManager();
+    this.towerSiegeManager = new TowerSiegeManager(this.eventBus);
 
     this.waveManager.reset(this.getStartingWave());
 
@@ -761,6 +764,11 @@ export class GameManager {
     return this.economyState.upgradeTower(tower, specialtyId);
   }
 
+  /** Pay to bring a damaged or wrecked tower back to full health. */
+  public repairTower(tower: ITower): boolean {
+    return this.economyState.repairTower(tower);
+  }
+
   /**
    * Sell a tower through the economy owner (refund + events). Caller removes it from the map.
    */
@@ -797,6 +805,15 @@ export class GameManager {
       this.currentState === GameConfig.GAME_STATES.WAVE_COMPLETE
     );
     PerformanceMonitor.endMeasure('levelState');
+
+    // Tanks and bosses smash towers they pass
+    if (isPlaying) {
+      this.towerSiegeManager.update(
+        deltaTime,
+        this.zombieManager.getZombies(),
+        this.towerPlacementManager.getPlacedTowers()
+      );
+    }
 
     // Update sludge pool manager
     PerformanceMonitor.startMeasure('sludgePoolManager');

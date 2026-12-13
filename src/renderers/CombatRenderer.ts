@@ -153,6 +153,14 @@ export class CombatRenderer {
     );
 
     this.eventSubscriptions.push(
+      eventBus.on(GameEvents.TOWER_SMASHED, data => {
+        if (this.enabled) {
+          this.effectManager?.spawnImpactFlash(data.x, data.y - 6, data.wrecked);
+        }
+      })
+    );
+
+    this.eventSubscriptions.push(
       eventBus.on(GameEvents.DAMAGE_DEALT, data => {
         if (this.enabled) {
           this.onDamageDealt(data);

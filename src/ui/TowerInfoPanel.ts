@@ -14,6 +14,10 @@ export class TowerInfoPanel extends UIComponent {
   private economyState: EconomyState | null = null;
   private upgradeButton!: Container & { labelText: Text; frame: Graphics };
   private sellButton!: Container & { labelText: Text; frame: Graphics };
+  /** Shown instead of the full-width SELL while the tower is damaged: REPAIR + a half SELL. */
+  private repairButton!: Container & { labelText: Text; frame: Graphics };
+  private halfSellButton!: Container & { labelText: Text; frame: Graphics };
+  private onRepairCallback: (() => void) | null = null;
   private targetButton!: Container & { labelText: Text; frame: Graphics };
   /** Two half-width buttons that replace UPGRADE when the next upgrade picks a path. */
   private pathButtons: Array<Container & { labelText: Text; frame: Graphics }> = [];
@@ -161,6 +165,31 @@ export class TowerInfoPanel extends UIComponent {
     });
     this.sellButton.position.set(14, 262);
     this.addChild(this.sellButton);
+
+    const halfWidth = (width - 28 - 6) / 2;
+    this.repairButton = MetalUI.createMetalButton({
+      label: 'REPAIR',
+      variant: 'ready',
+      width: halfWidth,
+      height: 34,
+      fontSize: 11,
+      onClick: () => this.onRepairCallback?.(),
+    });
+    this.repairButton.position.set(14, 262);
+    this.repairButton.visible = false;
+    this.addChild(this.repairButton);
+
+    this.halfSellButton = MetalUI.createMetalButton({
+      label: 'SELL',
+      variant: 'danger',
+      width: halfWidth,
+      height: 34,
+      fontSize: 11,
+      onClick: () => this.onSellCallback?.(),
+    });
+    this.halfSellButton.position.set(14 + halfWidth + 6, 262);
+    this.halfSellButton.visible = false;
+    this.addChild(this.halfSellButton);
   }
 
   public showTowerInfo(tower: Tower): void {
@@ -229,7 +258,8 @@ export class TowerInfoPanel extends UIComponent {
     const range = this.selectedTower.getRange();
     const fireRate = this.selectedTower.getFireRate();
 
-    const infoNext = `${this.getTowerDisplayName(type).toUpperCase()}\nLVL ${level}/${this.selectedTower.getMaxUpgradeLevel()}`;
+    const status = this.selectedTower.isWrecked() ? '  WRECKED' : '';
+    const infoNext = `${this.getTowerDisplayName(type).toUpperCase()}\nLVL ${level}/${this.selectedTower.getMaxUpgradeLevel()}${status}`;
     if (this.infoText.text !== infoNext) {
       this.infoText.text = infoNext;
     }
@@ -289,6 +319,23 @@ export class TowerInfoPanel extends UIComponent {
     const sellNext = `SELL $${sellValue}`;
     if (this.sellButton.labelText.text !== sellNext) {
       this.sellButton.labelText.text = sellNext;
+    }
+
+    const repairCost = this.economyState?.getRepairCost(this.selectedTower) ?? 0;
+    const damaged = repairCost > 0;
+    this.sellButton.visible = !damaged;
+    this.repairButton.visible = damaged;
+    this.halfSellButton.visible = damaged;
+    if (damaged) {
+      const repairNext = `REPAIR $${repairCost}`;
+      if (this.repairButton.labelText.text !== repairNext) {
+        this.repairButton.labelText.text = repairNext;
+      }
+      if (this.halfSellButton.labelText.text !== sellNext) {
+        this.halfSellButton.labelText.text = sellNext;
+      }
+      const affordable = (this.economyState?.getMoney() ?? 0) >= repairCost;
+      this.repairButton.alpha = affordable ? 1 : 0.5;
     }
   }
 
@@ -358,6 +405,10 @@ export class TowerInfoPanel extends UIComponent {
 
   public setUpgradeCallback(callback: (specialtyId?: string) => void): void {
     this.onUpgradeCallback = callback;
+  }
+
+  public setRepairCallback(callback: () => void): void {
+    this.onRepairCallback = callback;
   }
 
   public setSellCallback(callback: () => void): void {

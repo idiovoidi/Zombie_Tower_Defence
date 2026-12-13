@@ -105,6 +105,27 @@ export class EconomyState {
     return true;
   }
 
+  /** Price to bring a damaged tower back to full health (0 when it is unhurt). */
+  public getRepairCost(tower: ITower): number {
+    return towerRepairCost(
+      tower.getMissingHealth(),
+      tower.getMaxHealth(),
+      this.getSellValue(tower),
+      tower.isWrecked()
+    );
+  }
+
+  /** Pay for and apply a full repair. Emits MONEY_SPENT and TOWER_REPAIRED. */
+  public repairTower(tower: ITower): boolean {
+    const cost = this.getRepairCost(tower);
+    if (cost <= 0 || !this.spendMoney(cost)) {
+      return false;
+    }
+    tower.repair();
+    this.eventBus.emit(GameEvents.TOWER_REPAIRED, { type: tower.getType(), cost });
+    return true;
+  }
+
   /**
    * Refund sell value for a tower (does not remove it from the map).
    * Emits MONEY_EARNED and TOWER_SOLD. Caller must remove the tower afterward.
@@ -140,4 +161,22 @@ export class EconomyState {
   public dispose(): void {
     // No event listeners owned here
   }
+}
+
+/**
+ * Repair price: half the tower's sell value scaled by how much health is missing, plus a flat
+ * surcharge to rebuild a wrecked tower. Always at least $5 when there is anything to fix.
+ */
+export function towerRepairCost(
+  missingHealth: number,
+  maxHealth: number,
+  sellValue: number,
+  wrecked: boolean
+): number {
+  if (missingHealth <= 0 || maxHealth <= 0) {
+    return 0;
+  }
+  const fraction = Math.min(1, missingHealth / maxHealth);
+  const cost = Math.ceil(sellValue * 0.5 * fraction + (wrecked ? sellValue * 0.1 : 0));
+  return Math.max(5, cost);
 }

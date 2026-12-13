@@ -39,6 +39,8 @@ export const GameEvents = {
   TOWER_SOLD: 'combat:tower:sold',
   TOWER_UPGRADED: 'combat:tower:upgraded',
   TOWER_DAMAGED: 'combat:tower:damaged',
+  TOWER_SMASHED: 'combat:tower:smashed',
+  TOWER_REPAIRED: 'combat:tower:repaired',
   DAMAGE_DEALT: 'combat:damage:dealt',
 
   // Combat visualization
@@ -94,6 +96,15 @@ export type GameEventPayloadMap = {
   [GameEvents.TOWER_SOLD]: { type: string; cost: number };
   [GameEvents.TOWER_UPGRADED]: { type: string; cost: number; level: number };
   [GameEvents.TOWER_DAMAGED]: { tower: unknown; damage: number };
+  [GameEvents.TOWER_SMASHED]: {
+    x: number;
+    y: number;
+    damage: number;
+    zombieType: string;
+    /** The hit knocked the tower out (0 health): it stops firing until repaired. */
+    wrecked: boolean;
+  };
+  [GameEvents.TOWER_REPAIRED]: { type: string; cost: number };
   [GameEvents.DAMAGE_DEALT]: {
     damage: number;
     towerType: string;

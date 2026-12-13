@@ -138,6 +138,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   /** Upgrade path picked at SPECIALTY_LEVEL (null before then). */
   private specialty: TowerSpecialty | null = null;
   private specialtyBadge: Graphics | null = null;
+  /** Small health bar over the tower, shown only once it has taken damage. */
+  private healthBar: Graphics | null = null;
+  private wreckedLook = false;
   private aimBadge: Container | null = null;
   private aimBadgeLabel: Text | null = null;
 
@@ -653,8 +656,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     // When upgrading, also increase health
     const healthComponent = this.getComponent<HealthComponent>('Health');
     if (healthComponent) {
-      // Increase max health by 20% per upgrade level
-      const newMaxHealth = Math.floor(100 * 1.2 ** this.upgradeLevel);
+      // +20% max health per level over the tower type's base health
+      const baseHealth = getTowerStats(this.type)?.health ?? 100;
+      const newMaxHealth = Math.floor(baseHealth * 1.2 ** (this.upgradeLevel - 1));
       // Heal to full when upgraded
       healthComponent.setMaxHealth(newMaxHealth);
       healthComponent.heal(newMaxHealth); // This will set current health to max
@@ -662,6 +666,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
     // Update visual to show upgrade
     this.updateVisual();
+    this.updateDamageLook();
   }
 
   // Apply damage to the tower
@@ -674,6 +679,8 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     if (healthComponent) {
       const actualDamage = healthComponent.takeDamage(damage);
 
+      this.updateDamageLook();
+
       // Emit TOWER_DAMAGED event for CombatRenderer to handle visuals
       this.eventBus.emit(GameEvents.TOWER_DAMAGED, {
         tower: this,
@@ -683,6 +690,59 @@ export class Tower extends GameObject implements ITower, TowerEffects {
       return actualDamage;
     }
     return 0;
+  }
+
+  /** Health the tower is missing (0 when unhurt). */
+  public getMissingHealth(): number {
+    return Math.max(0, this.getMaxHealth() - this.getHealth());
+  }
+
+  /** A tower knocked to 0 health by a smash: it stops firing until repaired. */
+  public isWrecked(): boolean {
+    return !this.isAlive();
+  }
+
+  /** Back to full health (the player pays for this through EconomyState.repairTower). */
+  public repair(): void {
+    const healthComponent = this.getComponent<HealthComponent>('Health');
+    if (healthComponent) {
+      healthComponent.heal(healthComponent.getMaxHealth());
+      this.updateDamageLook();
+    }
+  }
+
+  /** Health bar while hurt; a wrecked tower is dimmed and greyed. */
+  private updateDamageLook(): void {
+    const max = this.getMaxHealth();
+    const ratio = max > 0 ? this.getHealth() / max : 1;
+    if (ratio >= 1) {
+      if (this.healthBar) {
+        this.healthBar.visible = false;
+      }
+    } else {
+      if (!this.healthBar) {
+        this.healthBar = new Graphics();
+        this.healthBar.position.set(0, -30);
+        this.addChild(this.healthBar);
+      }
+      const width = 28;
+      const color = ratio > 0.5 ? 0x66dd44 : ratio > 0.25 ? 0xffcc00 : 0xff3333;
+      this.healthBar.clear();
+      this.healthBar.rect(-width / 2 - 1, -1, width + 2, 5).fill({ color: 0x111111, alpha: 0.85 });
+      if (ratio > 0) {
+        this.healthBar.rect(-width / 2, 0, width * ratio, 3).fill(color);
+      }
+      this.healthBar.visible = true;
+    }
+
+    const wrecked = ratio <= 0;
+    if (wrecked !== this.wreckedLook) {
+      this.wreckedLook = wrecked;
+      this.visual.alpha = wrecked ? 0.45 : 1;
+      this.barrel.alpha = wrecked ? 0.45 : 1;
+      this.visual.tint = wrecked ? 0x777777 : 0xffffff;
+      this.barrel.tint = wrecked ? 0x777777 : 0xffffff;
+    }
   }
 
   // Check if tower is still alive

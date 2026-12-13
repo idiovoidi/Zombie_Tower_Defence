@@ -23,6 +23,9 @@ export type SfxName =
   | 'tower_place'
   | 'tower_upgrade'
   | 'tower_sell'
+  | 'tower_smash'
+  | 'tower_wrecked'
+  | 'tower_repair'
   | 'boss_roar'
   | 'necro_raise'
   | 'victory'
@@ -214,6 +217,27 @@ const RECIPES: Record<SfxName, (c: SfxContext) => number> = {
     tone(c, 'square', 988, 988, 0.07, 0.05, 0, 3000);
     tone(c, 'square', 1319, 1319, 0.2, 0.05, 0.07, 3000);
     return 0.27;
+  },
+  tower_smash: c => {
+    // Heavy thud with a metallic clang on top
+    tone(c, 'sine', 120, 45, 0.3, 0.35);
+    noise(c, 'lowpass', 900, 0.22, 0.3, 150);
+    tone(c, 'square', 620, 540, 0.18, 0.05, 0.01, 2500);
+    return 0.32;
+  },
+  tower_wrecked: c => {
+    noise(c, 'lowpass', 1200, 0.6, 0.4, 100);
+    tone(c, 'sawtooth', 300, 60, 0.55, 0.1, 0.02, 900);
+    tone(c, 'square', 880, 700, 0.12, 0.05, 0.05, 3000);
+    return 0.6;
+  },
+  tower_repair: c => {
+    // Three ratchet clicks, then a bright ping
+    for (let i = 0; i < 3; i++) {
+      noise(c, 'bandpass', 2600, 0.03, 0.12, 800, i * 0.07, 3);
+    }
+    tone(c, 'triangle', 988, 988, 0.18, 0.1, 0.22);
+    return 0.42;
   },
   boss_roar: c => {
     tone(c, 'sawtooth', 95, 50, 1.1, 0.16, 0, 520);

@@ -421,6 +421,13 @@ export function createUI(
     }
   });
 
+  towerInfoPanel.setRepairCallback(() => {
+    const tower = placementManager.getSelectedTower();
+    if (tower && gameManager.repairTower(tower)) {
+      towerInfoPanel.showTowerInfo(tower);
+    }
+  });
+
   towerInfoPanel.setSellCallback(() => {
     const tower = placementManager.getSelectedTower();
     if (!tower) {

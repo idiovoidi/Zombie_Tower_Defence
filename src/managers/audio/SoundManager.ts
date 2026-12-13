@@ -5,6 +5,7 @@ import { createNoiseBuffer, playRecipe, type SfxName } from './sfx';
 /** Shortest gap between two plays of one sound (ms), so a crowd of towers doesn't roar. */
 const MIN_GAP_MS: Partial<Record<SfxName, number>> = {
   shot_MachineGun: 45,
+  tower_smash: 120,
   shot_Shotgun: 70,
   shot_Sniper: 40,
   shot_Flame: 140,
@@ -229,6 +230,10 @@ export class SoundManager {
       bus.on(GameEvents.TOWER_PLACED, () => this.play('tower_place')),
       bus.on(GameEvents.TOWER_UPGRADED, () => this.play('tower_upgrade')),
       bus.on(GameEvents.TOWER_SOLD, () => this.play('tower_sell')),
+      bus.on(GameEvents.TOWER_SMASHED, e =>
+        this.play(e.wrecked ? 'tower_wrecked' : 'tower_smash', e.x)
+      ),
+      bus.on(GameEvents.TOWER_REPAIRED, () => this.play('tower_repair')),
       bus.on(GameEvents.ZOMBIE_ABILITY, e =>
         this.play(e.kind === 'raise' ? 'necro_raise' : 'boss_roar', e.x)
       ),
