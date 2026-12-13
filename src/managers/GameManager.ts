@@ -548,7 +548,11 @@ export class GameManager {
       return;
     }
 
-    this.lives -= amount;
+    if (this.currentState === GameConfig.GAME_STATES.GAME_OVER) {
+      return; // Other zombies reaching the end in the same frame
+    }
+
+    this.lives = Math.max(0, this.lives - amount);
     // Trigger screen shake scaling with damage
     VisualEffects.triggerScreenShake(this.gameContainer, Math.min(15, amount * 4), 250);
 
@@ -556,7 +560,6 @@ export class GameManager {
     this.eventBus.emit(GameEvents.LIFE_LOST, { amount, lives: this.lives });
     this.eventBus.emit(GameEvents.LIVES_CHANGED, { lives: this.lives });
     if (this.lives <= 0) {
-      this.lives = 0;
       this.gameOver();
     }
   }

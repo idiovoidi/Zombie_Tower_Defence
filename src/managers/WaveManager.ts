@@ -259,7 +259,8 @@ export class WaveManager {
       count *= 1.2;
     }
 
-    return Math.floor(count);
+    // A group that asks for zombies always spawns at least one
+    return Math.max(baseCount > 0 ? 1 : 0, Math.floor(count));
   }
 
   // Create zombies for current wave

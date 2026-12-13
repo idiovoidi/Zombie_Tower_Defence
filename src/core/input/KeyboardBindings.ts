@@ -1,6 +1,7 @@
 import { GameConfig } from '../../config/gameConfig';
 import type { GameManager } from '../../managers/GameManager';
 import type { InputManager } from '../../managers/InputManager';
+import type { TimeControlManager } from '../../managers/TimeControlManager';
 import type { BottomBar } from '../../ui/BottomBar';
 import type { TowerShop } from '../../ui/TowerShop';
 import { DebugUtils } from '../../utils/DebugUtils';
@@ -39,12 +40,20 @@ function trySelectTowerFromHotkey(
   return true;
 }
 
-function cancelTowerPlacement(gameManager: GameManager, towerShop: TowerShop): void {
+/** Returns true if a placement was cancelled. Always lifts the placement auto-pause. */
+function cancelTowerPlacement(
+  gameManager: GameManager,
+  towerShop: TowerShop,
+  timeControlManager: TimeControlManager
+): boolean {
   const placementManager = gameManager.getTowerPlacementManager();
-  if (placementManager.isInPlacementMode()) {
+  const wasPlacing = placementManager.isInPlacementMode();
+  if (wasPlacing) {
     placementManager.cancelPlacement();
     towerShop.clearSelection();
   }
+  timeControlManager.endPlacement();
+  return wasPlacing;
 }
 
 function startNextWaveIfReady(
@@ -64,7 +73,8 @@ export function bindKeyboardInput(
   inputManager: InputManager,
   gameManager: GameManager,
   towerShop: TowerShop,
-  bottomBar: BottomBar
+  bottomBar: BottomBar,
+  timeControlManager: TimeControlManager
 ): void {
   inputManager.onKeyDown((key, _event) => {
     const currentState = gameManager.getCurrentState();
@@ -76,12 +86,25 @@ export function bindKeyboardInput(
       }
 
       if (key === GAME_HOTKEYS['ESCAPE'].key || key === 'Escape') {
-        cancelTowerPlacement(gameManager, towerShop);
+        // Escape cancels placement first; otherwise it pauses / resumes
+        if (!cancelTowerPlacement(gameManager, towerShop, timeControlManager) && isPlaying) {
+          timeControlManager.togglePause();
+        }
         return;
       }
 
       if (key === GAME_HOTKEYS['SPACE'].key && isPlaying) {
-        startNextWaveIfReady(currentState, gameManager, bottomBar);
+        // One owner for Space: start the next wave when it's ready, otherwise pause
+        if (currentState === GameConfig.GAME_STATES.WAVE_COMPLETE) {
+          startNextWaveIfReady(currentState, gameManager, bottomBar);
+        } else {
+          timeControlManager.togglePause();
+        }
+        return;
+      }
+
+      if ((key === 'p' || key === GAME_HOTKEYS['P'].key) && isPlaying) {
+        timeControlManager.togglePause();
       }
     });
   });

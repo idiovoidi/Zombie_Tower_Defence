@@ -14,5 +14,5 @@ export function bindInput(
   bottomBar: BottomBar
 ): void {
   bindPointerInput(inputManager, gameManager, timeControlManager, towerShop);
-  bindKeyboardInput(inputManager, gameManager, towerShop, bottomBar);
+  bindKeyboardInput(inputManager, gameManager, towerShop, bottomBar, timeControlManager);
 }

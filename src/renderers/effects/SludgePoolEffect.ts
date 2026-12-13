@@ -215,6 +215,11 @@ export class SludgePoolEffect extends Container {
     );
   }
 
+  /** False once the pool has expired and been destroyed. */
+  public isPoolActive(): boolean {
+    return this.isActive;
+  }
+
   /**
    * Get pool data for zombie slow effect tracking
    */

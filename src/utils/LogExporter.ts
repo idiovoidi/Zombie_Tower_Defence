@@ -249,6 +249,10 @@ export class LogExporter {
    * Try to save report to local server
    */
   private static async saveToServer(filename: string, data: GameLogEntry): Promise<boolean> {
+    // The report server only runs locally (npm run dev:full); the live site has none
+    if (!import.meta.env.DEV) {
+      return false;
+    }
     try {
       const response = await fetch('http://localhost:3001/api/save-report', {
         method: 'POST',

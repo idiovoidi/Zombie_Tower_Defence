@@ -141,8 +141,6 @@ export class TowerCombatManager implements ZombieSpatialQuery {
   }
 
   public update(deltaTime: number): void {
-    const currentTime = performance.now();
-
     // OPTIMIZATION: Use batch update for spatial grid (much faster than individual updates)
     // Filter active zombies once instead of checking in loop
     const activeZombies = this.zombies.filter(z => z.parent && !z.getIsDying());
@@ -163,7 +161,7 @@ export class TowerCombatManager implements ZombieSpatialQuery {
         tower.rotateTowards(target.position.x, target.position.y);
 
         // Shoot if ready
-        if (tower.canShoot(currentTime)) {
+        if (tower.canShoot(tower.getGameClock())) {
           this.shootAtTarget(tower, target);
         }
       }

@@ -12,6 +12,8 @@ import type { ZombieSpatialQuery } from '../types/zombieSpatialQuery';
 export class SludgePoolManager {
   private activePools: SludgePoolEffect[] = [];
   private zombieGooEffects: Map<Zombie, GooCoatingEffect> = new Map();
+  /** Zombies this manager slowed last frame, so they can be released when they leave. */
+  private slowedZombies: Set<Zombie> = new Set();
 
   /**
    * Add a new sludge pool to track
@@ -34,6 +36,13 @@ export class SludgePoolManager {
    * Update sludge pool collisions and effects
    */
   public update(spatialQuery: ZombieSpatialQuery): void {
+    // Drop pools that have expired (they destroy themselves on a timer)
+    for (let i = this.activePools.length - 1; i >= 0; i--) {
+      if (!this.activePools[i].isPoolActive()) {
+        this.activePools.splice(i, 1);
+      }
+    }
+
     // Clear all affected zombies from pools first
     for (const pool of this.activePools) {
       const poolData = pool.getPoolData();
@@ -41,6 +50,7 @@ export class SludgePoolManager {
     }
 
     // Query nearby zombies per pool via spatial grid (avoids O(zombies × pools))
+    const slowedNow = new Set<Zombie>();
     for (const pool of this.activePools) {
       const poolData = pool.getPoolData();
       const nearby = spatialQuery.queryZombiesInRadius(poolData.x, poolData.y, poolData.radius);
@@ -48,9 +58,18 @@ export class SludgePoolManager {
       for (const zombie of nearby) {
         zombie.applySlow(poolData.slowPercent);
         poolData.affectedZombies.add(zombie);
+        slowedNow.add(zombie);
         this.applyGooCoating(zombie, poolData.slowPercent);
       }
     }
+
+    // Zombies that walked out of every pool get their speed back
+    for (const zombie of this.slowedZombies) {
+      if (!slowedNow.has(zombie)) {
+        zombie.removeSlow();
+      }
+    }
+    this.slowedZombies = slowedNow;
 
     // Remove goo effects from zombies that are no longer slowed
     this.cleanupGooEffects();
@@ -121,6 +140,7 @@ export class SludgePoolManager {
       gooEffect.destroy();
     }
     this.zombieGooEffects.clear();
+    this.slowedZombies.clear();
 
     // Clear pool references
     this.activePools.length = 0;

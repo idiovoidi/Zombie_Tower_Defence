@@ -1,4 +1,11 @@
-import { type Application, Container, type FederatedPointerEvent, Graphics } from 'pixi.js';
+import {
+  type Application,
+  Container,
+  type FederatedPointerEvent,
+  Graphics,
+  Rectangle,
+} from 'pixi.js';
+import { GameConfig } from '../config/gameConfig';
 import { CAMERA, UI_DIMENSIONS } from '../config/visualConstants';
 import type { Camera } from '../utils/Camera';
 import type { ScaleManager } from '../utils/ScaleManager';
@@ -86,7 +93,9 @@ export class InputManager {
 
   private setupEventListeners(): void {
     this.app.stage.eventMode = 'static';
-    this.app.stage.hitArea = this.app.screen;
+    // Hit area is in the stage's own (design) coordinates, not window pixels:
+    // app.screen would clip the shop and bottom bar on windows smaller than the design size.
+    this.app.stage.hitArea = new Rectangle(0, 0, GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT);
 
     this.app.stage.on('pointerdown', (event: FederatedPointerEvent) => {
       if (event.button === 1) {

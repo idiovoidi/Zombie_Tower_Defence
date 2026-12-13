@@ -75,38 +75,45 @@ export class ZombieManager {
 
     const zombieGroups = this.waveManager.getCurrentWaveZombies();
 
-    // Build spawn queue with delays
-    let currentDelay = 0;
+    // Build the spawn order first, then assign delays, so the queue stays
+    // sorted by delay after shuffling (update() pops from the front).
+    const order: Array<{ type: string; intervalMs: number }> = [];
     for (const group of zombieGroups) {
       const adjustedCount = this.waveManager.calculateZombieCount(
         group.count,
         this.waveManager.getCurrentWave(),
         group.type
       );
-      const spawnInterval = this.waveManager.calculateSpawnRate(
+      // Wave table intervals are in seconds; update() receives milliseconds.
+      const spawnIntervalSec = this.waveManager.calculateSpawnRate(
         group.spawnInterval,
         this.waveManager.getCurrentWave(),
         group.type
       );
 
       for (let i = 0; i < adjustedCount; i++) {
-        this.spawnQueue.push({
-          type: group.type,
-          delay: currentDelay,
-        });
-        currentDelay += spawnInterval;
+        order.push({ type: group.type, intervalMs: spawnIntervalSec * 1000 });
       }
     }
 
-    // Shuffle spawn queue for variety
-    this.shuffleSpawnQueue();
+    // Shuffle spawn order for variety
+    this.shuffleSpawnQueue(order);
+
+    let currentDelay = 0;
+    for (const entry of order) {
+      this.spawnQueue.push({ type: entry.type, delay: currentDelay });
+      currentDelay += entry.intervalMs;
+    }
+
+    // An empty wave must not leave the manager "spawning" forever.
+    this.isSpawning = this.spawnQueue.length > 0;
   }
 
   // Shuffle spawn queue to mix zombie types
-  private shuffleSpawnQueue(): void {
-    for (let i = this.spawnQueue.length - 1; i > 0; i--) {
+  private shuffleSpawnQueue<T>(items: T[]): void {
+    for (let i = items.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [this.spawnQueue[i], this.spawnQueue[j]] = [this.spawnQueue[j], this.spawnQueue[i]];
+      [items[i], items[j]] = [items[j], items[i]];
     }
   }
 

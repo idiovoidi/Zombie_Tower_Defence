@@ -27,7 +27,10 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   private damage = 0;
   private range = 0;
   private fireRate = 0; // shots per second
-  private lastShotTime = 0;
+  private lastShotTime = Number.NEGATIVE_INFINITY;
+  // Game-time clock (ms) advanced by scaled deltaTime, so fire rate follows
+  // game speed and pause instead of the wall clock.
+  private gameClock = 0;
   private upgradeLevel = 1;
   private maxUpgradeLevel = TOWER_MAX_LEVEL;
   private upgradeCost = 100;
@@ -52,7 +55,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   private idleTime = 0;
   private idleScanDirection = 1; // 1 for right, -1 for left
   private idleScanAngle = 0;
-  private lastShootTime = 0;
+  private lastShootTime = Number.NEGATIVE_INFINITY;
 
   // Machine gun effects
   private barrelHeatGlow: BarrelHeatGlow | null = null;
@@ -92,7 +95,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     super();
     const runtime = getTowerRuntime();
     this.type = type;
-    this.lastShotTime = 0;
+    this.lastShotTime = Number.NEGATIVE_INFINITY;
     this.rangeVisualizer = runtime.rangeVisualizer;
     this.eventBus = runtime.eventBus;
     this.towerManager = runtime.towerManager;
@@ -253,6 +256,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
   public override update(deltaTime: number): void {
     super.update(deltaTime);
+    this.gameClock += deltaTime;
 
     // Update idle animation
     this.updateIdleAnimation(deltaTime);
@@ -276,7 +280,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     this.idleTime += deltaTime;
 
     // Check if tower has been idle for more than 2 seconds
-    const timeSinceLastShot = performance.now() - this.lastShootTime;
+    const timeSinceLastShot = this.gameClock - this.lastShootTime;
     const isIdle = timeSinceLastShot > 2000;
 
     if (!isIdle) {
@@ -393,8 +397,13 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     this.barrel.rotation = this.currentRotation + wobble;
   }
 
+  /** Game time in ms for this tower (scaled by game speed, frozen while paused). */
+  public getGameClock(): number {
+    return this.gameClock;
+  }
+
   // Check if tower can shoot (based on fire rate)
-  public canShoot(currentTime: number): boolean {
+  public canShoot(currentTime: number = this.gameClock): boolean {
     const timeSinceLastShot = currentTime - this.lastShotTime;
     const timeBetweenShots = 1000 / this.fireRate; // Convert fire rate to milliseconds
     return timeSinceLastShot >= timeBetweenShots;
@@ -402,8 +411,8 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
   // Shoot at a target
   public shoot(): void {
-    this.lastShotTime = performance.now();
-    this.lastShootTime = performance.now(); // Track for idle animation
+    this.lastShotTime = this.gameClock;
+    this.lastShootTime = this.gameClock; // Track for idle animation
 
     // Reset idle animation state
     this.idleScanAngle = 0;

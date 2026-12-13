@@ -231,8 +231,11 @@ export class Projectile extends Container {
       this.targetY = this.target.position.y;
     }
 
-    // Check for collision with any zombie if no specific target (for shotgun pellets)
-    if (!this.target) {
+    const isArc = this.projectileType === 'grenade' || this.projectileType === 'sludge';
+
+    // Check for collision with any zombie if no specific target (for shotgun pellets).
+    // Arc projectiles fly over zombies and only burst where they land.
+    if (!this.target && !isArc) {
       const hitZombie = this.checkZombieCollision();
       if (hitZombie) {
         this.target = hitZombie;
@@ -242,7 +245,7 @@ export class Projectile extends Container {
     }
 
     // Grenade and Sludge use arc trajectory
-    if (this.projectileType === 'grenade' || this.projectileType === 'sludge') {
+    if (isArc) {
       this.updateArcTrajectory(deltaTime);
       return;
     }
@@ -263,6 +266,15 @@ export class Projectile extends Container {
     const normalizedDy = dy / distance;
 
     const moveDistance = this.speed * (deltaTime / 1000);
+
+    // Don't step past the target at high game speed or after a lag spike
+    if (moveDistance >= distance) {
+      this.position.x = this.targetX;
+      this.position.y = this.targetY;
+      this.onHitTarget();
+      return;
+    }
+
     this.position.x += normalizedDx * moveDistance;
     this.position.y += normalizedDy * moveDistance;
 

@@ -14,7 +14,7 @@ export class ShotgunTower extends Tower {
   }
 
   // Override canShoot to implement burst fire mechanic
-  public override canShoot(currentTime: number): boolean {
+  public override canShoot(currentTime: number = this.getGameClock()): boolean {
     // If reloading, check if reload is complete
     if (this.isReloading) {
       const timeSinceLastShot = currentTime - this.lastBurstShotTime;
@@ -45,7 +45,7 @@ export class ShotgunTower extends Tower {
   // Override shoot method for shotgun burst behavior
   public override shoot(): void {
     super.shoot();
-    this.lastBurstShotTime = performance.now();
+    this.lastBurstShotTime = this.getGameClock();
     this.burstCount++;
 
     // Log for debugging - burst fired

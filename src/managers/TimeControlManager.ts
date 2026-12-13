@@ -29,48 +29,8 @@ export class TimeControlManager {
   private prePlacementSpeed: TimeSpeed = TimeSpeed.NORMAL;
   private onStateChangeCallback: ((state: TimeControlState) => void) | null = null;
 
-  constructor() {
-    this.setupKeyboardShortcuts();
-  }
-
-  private setupKeyboardShortcuts(): void {
-    window.addEventListener('keydown', event => {
-      // Space to toggle pause (only if not in text input)
-      if (event.code === 'Space' && !this.isInputElementActive()) {
-        event.preventDefault();
-        this.togglePause();
-      }
-
-      // 1 key for normal speed
-      if (event.key === '1' && !this.isInputElementActive()) {
-        this.setSpeed(TimeSpeed.NORMAL);
-      }
-
-      // 2 key for slow speed (0.5x)
-      if (event.key === '2' && !this.isInputElementActive()) {
-        this.setSpeed(TimeSpeed.SLOW);
-      }
-
-      // 3 key for fast speed (2x)
-      if (event.key === '3' && !this.isInputElementActive()) {
-        this.setSpeed(TimeSpeed.FAST);
-      }
-
-      // 4 key for very fast speed (4x)
-      if (event.key === '4' && !this.isInputElementActive()) {
-        this.setSpeed(TimeSpeed.VERY_FAST);
-      }
-    });
-  }
-
-  private isInputElementActive(): boolean {
-    const activeElement = document.activeElement;
-    return (
-      activeElement instanceof HTMLInputElement ||
-      activeElement instanceof HTMLTextAreaElement ||
-      activeElement instanceof HTMLSelectElement
-    );
-  }
+  // Keyboard shortcuts (Space / P to pause) are bound in core/input/KeyboardBindings
+  // so they don't clash with the tower hotkeys 1-7 or the Space "next wave" key.
 
   /**
    * Get the current time multiplier (0, 0.5, or 1)

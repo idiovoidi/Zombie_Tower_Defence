@@ -122,5 +122,5 @@ export async function registerDebugConsoleAPIs(
   DebugUtils.info('  timeControl.setFast() - Set 2× speed');
   DebugUtils.info('  timeControl.setVeryFast() - Set 4× speed');
   DebugUtils.info('  timeControl.getState() - Get current time control state');
-  DebugUtils.info('⌨️ Hotkeys: Space = pause, 1 = 1×, 2 = 0.5×, 3 = 2×, 4 = 4×');
+  DebugUtils.info('⌨️ Hotkeys: Space = next wave / pause, P or Esc = pause, 1-7 = towers');
 }
