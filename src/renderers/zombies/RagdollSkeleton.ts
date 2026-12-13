@@ -178,7 +178,7 @@ export class RagdollSkeleton {
   private style: RagdollStyle = {};
   private groundHitCooldown = new Map<string, number>();
   /** Retained display (see buildView): one pre-drawn Graphics per bone, moved each frame. */
-  private boneViews: Array<{ bone: RagdollBone; g: Graphics }> = [];
+  private boneViews: Array<{ bone: RagdollBone; g: Container }> = [];
   private eyeGlowView: Graphics | null = null;
 
   // Callback for blood emission during ragdoll
@@ -627,17 +627,24 @@ export class RagdollSkeleton {
       const bone = this.bones.get(name);
       if (!bone || bone.hidden) continue;
       const local: RagdollBone = { ...bone, x: 0, y: 0, angle: 0 };
-      const g = new Graphics();
+      let g: Container;
       if (name === 'head') {
-        this.drawHead(g, local, 1);
+        // Head + eye glow share one transform; a Container holds both (Graphics can't have children)
+        const head = new Graphics();
+        this.drawHead(head, local, 1);
         const glow = new Graphics();
         this.drawEyeGlow(glow, local, 1);
-        g.addChild(glow);
+        g = new Container();
+        g.addChild(head, glow);
         this.eyeGlowView = glow;
-      } else if (name === 'torso') {
-        this.drawTorso(g, local, 1);
       } else {
-        this.drawLimb(g, local, 1);
+        const bodyPart = new Graphics();
+        if (name === 'torso') {
+          this.drawTorso(bodyPart, local, 1);
+        } else {
+          this.drawLimb(bodyPart, local, 1);
+        }
+        g = bodyPart;
       }
       view.addChild(g);
       this.boneViews.push({ bone, g });

@@ -18,7 +18,9 @@ export function bindPointerInput(
   isModalOpen: () => boolean = () => false
 ): void {
   inputManager.onPointerDown((coords, event) => {
-    if (event.defaultPrevented || event.button === 1 || inputManager.isCameraPanning()) {
+    // Only the primary button builds or deselects: right-click cancels placement (onRightClick),
+    // and Pixi fires pointerdown for it too
+    if (event.defaultPrevented || event.button !== 0 || inputManager.isCameraPanning()) {
       return;
     }
     // A full-screen dialog (settings) owns the click
