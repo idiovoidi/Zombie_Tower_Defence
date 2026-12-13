@@ -672,9 +672,19 @@ export class PlaytestBot {
   }
 
   private async selectTower(tower: Tower): Promise<boolean> {
+    const pm = this.ctx.gameManager.getTowerPlacementManager();
+    if (pm.getSelectedTower() === tower) {
+      return true;
+    }
+    // Close the open tower panel first, like a player would: it can sit over the next tower
+    await this.deselect();
     const g = this.worldToGlobal(tower.x, tower.y);
     await this.clickGlobal(g.x, g.y);
-    return this.ctx.gameManager.getTowerPlacementManager().getSelectedTower() === tower;
+    if (pm.getSelectedTower() === tower) {
+      return true;
+    }
+    this.note(`clicking a ${tower.getType()} did not select it; hit ${this.describeHit(g.x, g.y)}`);
+    return false;
   }
 
   private async deselect(): Promise<void> {
