@@ -30,6 +30,8 @@ export const BalanceConstants = {
     RANGE_PER_TIER: 0.12,
     /** Default fire-rate growth per tier. */
     FIRE_RATE_PER_TIER: 0.08,
+    /** Sniper: smaller range tiers, so a maxed sniper no longer covers the whole map. */
+    SNIPER_RANGE_PER_TIER: 0.06,
     /** Machine gun: weaker damage tiers, stronger fire-rate tiers. */
     MG_DAMAGE_PER_TIER: 0.2,
     MG_FIRE_RATE_PER_TIER: 0.22,

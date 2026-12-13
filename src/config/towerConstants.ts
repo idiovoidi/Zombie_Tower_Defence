@@ -259,7 +259,15 @@ export function calculateTowerRange(type: string, upgradeLevel: number): number 
   return withTowerStats(
     type,
     stats =>
-      Math.floor(scaleStat(stats.range, BalanceConstants.UPGRADE.RANGE_PER_TIER, upgradeLevel)),
+      Math.floor(
+        scaleStat(
+          stats.range,
+          type === 'Sniper'
+            ? BalanceConstants.UPGRADE.SNIPER_RANGE_PER_TIER
+            : BalanceConstants.UPGRADE.RANGE_PER_TIER,
+          upgradeLevel
+        )
+      ),
     0
   );
 }

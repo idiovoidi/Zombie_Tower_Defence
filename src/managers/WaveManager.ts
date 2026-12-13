@@ -41,8 +41,9 @@ export class WaveManager {
    * Level difficulty -> how many times tougher zombies are on a level's final wave than on its
    * first. Without this, health barely grew while kill money did, so a built-up defence won every
    * level with nothing leaking (tests/CampaignBalanceSim.test.ts). Tuned with that simulator: a
-   * strong player wins every level, a lighter defence struggles from Hard up. Nightmare sits a
-   * little under Hard because those levels already bring bigger hordes, less money and more waves.
+   * strong player wins every level, a lighter defence struggles from Hard up. Nightmare was 3.2
+   * until the bot playtest finished those levels with $10,000+ unspent and a casual defence won
+   * Factory Complex; at 3.6 a strong player still wins every Nightmare level.
    */
   public static readonly FINAL_WAVE_TOUGHNESS: Readonly<
     Record<'Easy' | 'Normal' | 'Hard' | 'Nightmare', number>
@@ -50,7 +51,7 @@ export class WaveManager {
     Easy: 2,
     Normal: 3,
     Hard: 3.5,
-    Nightmare: 3.2,
+    Nightmare: 3.6,
   };
 
   /** Endless levels grow as if they were this long. */

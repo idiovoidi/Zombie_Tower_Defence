@@ -64,7 +64,7 @@ const TOWER_SPECIALTIES: Readonly<Record<string, readonly [TowerSpecialty, Tower
       name: 'SPOTTER',
       blurb: 'Longer reach and quicker reload',
       damage: 1,
-      range: 1.3,
+      range: 1.15,
       fireRate: 1.3,
     }
   ),
