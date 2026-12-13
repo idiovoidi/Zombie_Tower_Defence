@@ -337,6 +337,11 @@ export class Zombie extends GameObject {
     return [{ x: this.position.x, y: this.position.y }];
   }
 
+  /** Rise out of the ground (for zombies summoned mid-map by an elite). */
+  public emergeFromGround(): void {
+    this.renderer?.playEmerge?.();
+  }
+
   /** Play an elite ability tell (pose + particles) on the renderer, if it has one. */
   protected playAbilityAnimation(kind: ZombieAbilityKind): void {
     this.renderer?.playAbility?.(kind);

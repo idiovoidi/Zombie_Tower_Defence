@@ -237,6 +237,37 @@ describe('Damage numbers', () => {
 });
 
 describe('Sound effects', () => {
+  test('a cleared wave chimes, unless it was the last one and the fanfare plays', async () => {
+    const bus = EventBus.create();
+    const audio = fakeAudio();
+    const sound = new SoundManager(bus, () => audio.ctx);
+    sound.unlock();
+    if (sound.isMuted()) sound.toggleMute();
+    const played: string[] = [];
+    const realPlay = sound.play.bind(sound);
+    sound.play = (name, x) => {
+      played.push(name);
+      return realPlay(name, x);
+    };
+
+    bus.emit(GameEvents.WAVE_COMPLETE, { wave: 1, zombiesSpawned: 5, livesLost: 0 });
+    await new Promise(r => setTimeout(r, 5));
+    expect(played).toEqual(['wave_clear']);
+
+    played.length = 0;
+    bus.emit(GameEvents.WAVE_COMPLETE, { wave: 10, zombiesSpawned: 5, livesLost: 0 });
+    bus.emit(GameEvents.GAME_VICTORY, {
+      levelId: 'x',
+      wave: 10,
+      score: 1,
+      livesRemaining: 1,
+      unlockedLevelIds: [],
+    });
+    await new Promise(r => setTimeout(r, 5));
+    expect(played).toEqual(['victory']);
+    sound.dispose();
+  });
+
   test('is silent and safe with no Web Audio', () => {
     const bus = EventBus.create();
     const sound = new SoundManager(bus, () => null as unknown as AudioContext);

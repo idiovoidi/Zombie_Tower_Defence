@@ -28,6 +28,8 @@ export interface IZombieRenderer {
   showBurningEffect?(): void;
   /** Elite ability tell: the boss roars ('arrive', 'horde'), the necro tank lifts its arms ('raise'). */
   playAbility?(kind: ZombieAbilityKind): void;
+  /** Summoned zombies rise out of the ground instead of popping in. */
+  playEmerge?(): void;
   stopBurningEffect?(): void;
   updateBurningEffect?(deltaTime: number): void;
   /** Gore burst + stump when a limb is lost while alive */

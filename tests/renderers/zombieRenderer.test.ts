@@ -187,6 +187,26 @@ describe('zombie renderer rig', () => {
     expect(last.tint).toBe(0xffffff);
   });
 
+  it('a summoned zombie rises out of the ground and ends at normal size', () => {
+    const r = new BasicZombieRenderer();
+    const parent = new Container();
+    r.render(parent, state());
+    const box = r.getGraphics() as unknown as { scale: { x: number; y: number }; alpha: number };
+    r.playEmerge();
+    expect(box.scale.y).toBeLessThan(0.3);
+    r.update(200, state());
+    expect(box.scale.y).toBeGreaterThan(0.5);
+    r.update(400, state());
+    expect(box.scale.y).toBe(1);
+    expect(box.scale.x).toBe(1);
+    expect(box.alpha).toBe(1);
+
+    // Reused from the pool mid-rise: back to normal straight away
+    r.playEmerge();
+    r.reset();
+    expect(box.scale.y).toBe(1);
+  });
+
   it('flinches away from a hit and settles again', () => {
     const r = new BasicZombieRenderer();
     const parent = new Container();

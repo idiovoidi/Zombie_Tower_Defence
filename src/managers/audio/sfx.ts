@@ -19,6 +19,7 @@ export type SfxName =
   | 'gib'
   | 'life_lost'
   | 'wave_start'
+  | 'wave_clear'
   | 'tower_place'
   | 'tower_upgrade'
   | 'tower_sell'
@@ -191,6 +192,12 @@ const RECIPES: Record<SfxName, (c: SfxContext) => number> = {
     tone(c, 'sawtooth', 165, 156, 0.9, 0.06, 0.05, 900);
     tone(c, 'sine', 55, 52, 0.9, 0.2);
     return 0.95;
+  },
+  wave_clear: c => {
+    // A short rising two-note "all clear", softer than the victory fanfare
+    tone(c, 'triangle', 392, 392, 0.14, 0.1);
+    tone(c, 'triangle', 587, 587, 0.35, 0.1, 0.11);
+    return 0.5;
   },
   tower_place: c => {
     tone(c, 'sine', 320, 140, 0.12, 0.25);

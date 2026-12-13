@@ -245,7 +245,12 @@ export class ZombieManager {
           this.corpseManager.findCorpsesNear(cx, cy, radius, limit),
         consumeCorpse: id => this.corpseManager.consumeCorpse(id),
         spawnSwarmAt: (sx, sy, pathWaypoints) => {
-          this.spawnZombieAt(GameConfig.ZOMBIE_TYPES.SWARM, sx, sy, pathWaypoints);
+          this.spawnZombieAt(
+            GameConfig.ZOMBIE_TYPES.SWARM,
+            sx,
+            sy,
+            pathWaypoints
+          )?.emergeFromGround();
         },
       });
     }
@@ -253,7 +258,12 @@ export class ZombieManager {
     if (zombie instanceof BossZombie) {
       zombie.setAbilityContext({
         spawnSwarmAt: (sx, sy, pathWaypoints) => {
-          this.spawnZombieAt(GameConfig.ZOMBIE_TYPES.SWARM, sx, sy, pathWaypoints);
+          this.spawnZombieAt(
+            GameConfig.ZOMBIE_TYPES.SWARM,
+            sx,
+            sy,
+            pathWaypoints
+          )?.emergeFromGround();
         },
       });
     }

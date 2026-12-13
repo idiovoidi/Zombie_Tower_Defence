@@ -63,6 +63,7 @@ export class SoundManager {
   private noiseBuffer: AudioBuffer | null = null;
   private muted = readMuted();
   private muteListeners: Array<(muted: boolean) => void> = [];
+  private pendingClear: ReturnType<typeof setTimeout> | null = null;
   private voices = 0;
   private lastPlayed = new Map<SfxName, number>();
   private subscriptions: EventSubscription[] = [];
@@ -192,13 +193,26 @@ export class SoundManager {
       bus.on(GameEvents.GIB_DEATH, e => this.play('gib', e.x)),
       bus.on(GameEvents.LIFE_LOST, () => this.play('life_lost')),
       bus.on(GameEvents.WAVE_START, () => this.play('wave_start')),
+      // Deferred a tick: clearing the last wave also wins the level, and the fanfare replaces it
+      bus.on(GameEvents.WAVE_COMPLETE, () => {
+        this.pendingClear = setTimeout(() => {
+          this.pendingClear = null;
+          this.play('wave_clear');
+        }, 0);
+      }),
       bus.on(GameEvents.TOWER_PLACED, () => this.play('tower_place')),
       bus.on(GameEvents.TOWER_UPGRADED, () => this.play('tower_upgrade')),
       bus.on(GameEvents.TOWER_SOLD, () => this.play('tower_sell')),
       bus.on(GameEvents.ZOMBIE_ABILITY, e =>
         this.play(e.kind === 'raise' ? 'necro_raise' : 'boss_roar', e.x)
       ),
-      bus.on(GameEvents.GAME_VICTORY, () => this.play('victory')),
+      bus.on(GameEvents.GAME_VICTORY, () => {
+        if (this.pendingClear) {
+          clearTimeout(this.pendingClear);
+          this.pendingClear = null;
+        }
+        this.play('victory');
+      }),
       bus.on(GameEvents.GAME_OVER, () => this.play('game_over'))
     );
   }
@@ -211,6 +225,10 @@ export class SoundManager {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this.unlockHandler);
       window.removeEventListener('keydown', this.unlockHandler);
+    }
+    if (this.pendingClear) {
+      clearTimeout(this.pendingClear);
+      this.pendingClear = null;
     }
     this.ctx?.close().catch(() => undefined);
     this.ctx = null;

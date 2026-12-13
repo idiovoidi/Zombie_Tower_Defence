@@ -117,6 +117,8 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
   private turnFrom: number = 1;
   /** Turn progress 0..1 (1 = not turning). */
   private turnT = 1;
+  /** Rise-from-the-ground progress for summoned zombies: 1 = fully up (the normal state). */
+  private emergeT = 1;
   /** Max health seen in the last update, to size hit flinches. */
   private lastMaxHealth = 100;
   private currentLimbs: LimbFlags = {
@@ -331,6 +333,52 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     }
   }
 
+  /**
+   * Summoned zombies claw up out of the ground instead of popping in: they start flattened and
+   * faded with a spray of dirt and stretch upright over EMERGE_MS of game time.
+   */
+  playEmerge(): void {
+    this.emergeT = 0;
+    this.applyEmerge();
+    this.particles.emit(ParticleType.BONE_FRAGMENTS, 0, 2, {
+      count: 5,
+      velocity: 45,
+      lifetime: 500,
+      size: 2,
+    });
+    this.particles.emit(ParticleType.SMOKE, 0, 2, {
+      count: 4,
+      velocity: 20,
+      lifetime: 700,
+      size: 5,
+    });
+  }
+
+  private updateEmerge(deltaTime: number): void {
+    if (this.emergeT >= 1) {
+      return;
+    }
+    this.emergeT = Math.min(1, this.emergeT + deltaTime / EMERGE_MS);
+    this.applyEmerge();
+  }
+
+  private applyEmerge(): void {
+    const t = this.emergeT;
+    // Ease out with a small overshoot, so it lurches up rather than slides
+    const up = 1 + 1.6 * (t - 1) ** 3 + 0.6 * (t - 1) ** 2;
+    this.container.scale.set(0.75 + 0.25 * t, Math.max(0.05, up));
+    this.container.alpha = Math.min(1, 0.25 + t * 1.5);
+  }
+
+  /** Finish any rise at once (death or reuse), back to normal scale. */
+  private endEmerge(): void {
+    if (this.emergeT < 1) {
+      this.emergeT = 1;
+      this.container.scale.set(1, 1);
+      this.container.alpha = 1;
+    }
+  }
+
   /** Advance a turn-around on game time. */
   private updateTurn(deltaTime: number): void {
     if (this.turnT >= 1 || !this.isInitialized) {
@@ -379,6 +427,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
       this.lastMaxHealth = state.maxHealth;
     }
     this.updateTurn(deltaTime);
+    this.updateEmerge(deltaTime);
     this.particles.update(deltaTime);
     this.updateBurningEffect(deltaTime);
     this.updateFlash(deltaTime);
@@ -705,6 +754,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
    * stops posing the rig. Subclasses with their own death animation call this too.
    */
   protected beginDeath(): void {
+    this.endEmerge();
     this.dying = true;
     this.clearFlash();
     if (this.isInitialized) {
@@ -721,6 +771,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     durationMs: number,
     onUpdate: (elapsedMs: number) => void
   ): Promise<void> {
+    this.endEmerge();
     this.dying = true;
     this.clearFlash();
     for (const p of this.DEATH_PARTICLES) {
@@ -836,6 +887,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     this.animator.reset();
     this.facingSet = false;
     this.turnT = 1;
+    this.emergeT = 1;
     this.woundSeed = Math.floor(Math.random() * 0x7fffffff);
     if (this.isInitialized && this.woundsPart && !this.woundsPart.destroyed) {
       this.woundsPart.clear();
@@ -1046,6 +1098,8 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
   }
 }
 
+/** How long a summoned zombie takes to rise out of the ground (game ms). */
+const EMERGE_MS = 450;
 /** How long a zombie takes to turn round (ms of game time). */
 const TURN_MS = 160;
 
