@@ -78,7 +78,7 @@ export const GAME_HOTKEYS: Record<string, HotkeyBinding> = {
   },
   ESCAPE: {
     key: 'Escape',
-    description: 'Cancel Tower Placement / Pause',
+    description: 'Cancel Tower Placement / Deselect Tower / Pause',
     category: 'game',
   },
   SPEED: {

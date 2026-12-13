@@ -1,6 +1,8 @@
-import { type Container, type Graphics, Text } from 'pixi.js';
+import { type Container, type Graphics, Rectangle, Text } from 'pixi.js';
+import { GameConfig } from '../config/gameConfig';
 import { applySpecialty, getSpecialties } from '../config/towerSpecialties';
 import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../config/uiTheme';
+import { UI_DIMENSIONS } from '../config/visualConstants';
 import type { EconomyState } from '../managers/EconomyState';
 import { TowerManager } from '../managers/TowerManager';
 import { type Tower, targetModeLabel } from '../objects/Tower';
@@ -35,6 +37,13 @@ export class TowerInfoPanel extends UIComponent {
     this.towerManager = towerManager;
     this.createPanelUI();
     this.visible = false;
+    // The panel sits over the map, so a press on it must not reach the map (which would
+    // deselect the tower and close the panel before its button gets the click)
+    this.eventMode = 'static';
+    this.hitArea = new Rectangle(0, 0, UI_LAYOUT.TOWER_INFO_WIDTH, UI_LAYOUT.TOWER_INFO_HEIGHT);
+    this.on('pointerdown', event => {
+      event.stopPropagation();
+    });
   }
 
   public setTowerManager(towerManager: TowerManager): void {
@@ -193,6 +202,21 @@ export class TowerInfoPanel extends UIComponent {
     this.halfSellButton.position.set(14 + halfWidth + 6, 262);
     this.halfSellButton.visible = false;
     this.addChild(this.halfSellButton);
+  }
+
+  /**
+   * Where the panel sits for a tower at this screen x: inside the play area on the side away
+   * from the tower, just above the bottom bar. It used to sit in the shop column and cover the
+   * lower shop buttons (Grenade, Sludge), so towers couldn't be bought while one was selected.
+   */
+  public static placementFor(towerScreenX: number): { x: number; y: number } {
+    const margin = 10;
+    const playWidth = UI_DIMENSIONS.PLAY_AREA_WIDTH;
+    const bottom = UI_DIMENSIONS.HEIGHT - GameConfig.UI_BOTTOM_BAR_HEIGHT;
+    const y = bottom - UI_LAYOUT.TOWER_INFO_HEIGHT - margin;
+    const x =
+      towerScreenX > playWidth / 2 ? margin : playWidth - UI_LAYOUT.TOWER_INFO_WIDTH - margin;
+    return { x, y };
   }
 
   public showTowerInfo(tower: Tower): void {

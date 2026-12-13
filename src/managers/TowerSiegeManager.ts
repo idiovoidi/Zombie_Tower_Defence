@@ -10,10 +10,13 @@ interface SmashStats {
   cooldownMs: number;
 }
 
+// Toned down after the bot playtest (Dec 2026): at 22 damage every 2.2 s, tanks wrecked most
+// towers by waves 6-8 on Normal and harder. Now about half the damage per second, with a
+// shorter reach so a tower set a little back from the road is safe from plain tanks.
 export const SMASHERS: Readonly<Record<string, SmashStats>> = {
-  Tank: { reach: 72, damage: 22, cooldownMs: 2200 },
-  NecroTank: { reach: 76, damage: 28, cooldownMs: 2400 },
-  Boss: { reach: 95, damage: 55, cooldownMs: 1700 },
+  Tank: { reach: 64, damage: 14, cooldownMs: 2800 },
+  NecroTank: { reach: 68, damage: 18, cooldownMs: 3000 },
+  Boss: { reach: 90, damage: 40, cooldownMs: 2000 },
 };
 
 /** The bits of a zombie the siege needs (structural, so tests can use plain objects). */

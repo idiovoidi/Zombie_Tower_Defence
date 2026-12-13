@@ -18,7 +18,7 @@ export const CONTROLS: ReadonlyArray<readonly [string, string]> = [
   ['1 - 7', 'Pick a tower to build'],
   ['Click map', 'Build the picked tower'],
   ['Right-click / Esc', 'Cancel building'],
-  ['Click tower', 'Upgrade, sell or change aim'],
+  ['Click tower', 'Upgrade, sell, aim; Esc closes'],
   ['T', 'Change aim of the selected tower'],
   ['Space', 'Start next wave / pause'],
   ['P / Esc', 'Pause and resume'],

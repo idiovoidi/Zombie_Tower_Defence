@@ -129,8 +129,16 @@ export function bindKeyboardInput(
       }
 
       if (key === GAME_HOTKEYS['ESCAPE'].key || key === 'Escape') {
-        // Escape cancels placement first; otherwise it pauses / resumes
-        if (!cancelTowerPlacement(gameManager, towerShop, timeControlManager) && isPlaying) {
+        // Escape cancels placement first, then clears a selected tower; otherwise it pauses / resumes
+        if (cancelTowerPlacement(gameManager, towerShop, timeControlManager)) {
+          return;
+        }
+        const placementManager = gameManager.getTowerPlacementManager();
+        if (isPlaying && placementManager.getSelectedTower()) {
+          placementManager.selectTower(null);
+          return;
+        }
+        if (isPlaying) {
           timeControlManager.togglePause();
         }
         return;

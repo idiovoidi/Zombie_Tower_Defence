@@ -120,10 +120,8 @@ export function createUI(
   towerShop.position.set(screenWidth - shopWidth, 0);
   uiManager.registerComponent('towerShop', towerShop);
 
+  // Placed in the play area when a tower is selected (see TowerInfoPanel.placementFor)
   const towerInfoPanel = new TowerInfoPanel(towerManager);
-  const towerInfoPanelHeight = 300;
-  // Align with shop column (220px) so the metal panel reads as shop continuation
-  towerInfoPanel.position.set(screenWidth - shopWidth, screenHeight - towerInfoPanelHeight);
   uiManager.registerComponent('towerInfoPanel', towerInfoPanel);
 
   const settingsPanel = new SettingsPanel(gameManager.getSoundManager());
@@ -398,6 +396,9 @@ export function createUI(
 
   placementManager.setTowerSelectedCallback(tower => {
     if (tower) {
+      const screen = gameManager.getCamera().worldToDesign(tower.x, tower.y);
+      const spot = TowerInfoPanel.placementFor(screen.x);
+      towerInfoPanel.position.set(spot.x, spot.y);
       towerInfoPanel.showTowerInfo(tower);
     } else {
       towerInfoPanel.hide();
