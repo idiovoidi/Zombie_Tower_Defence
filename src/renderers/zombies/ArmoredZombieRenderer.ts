@@ -118,8 +118,8 @@ export class ArmoredZombieRenderer extends BaseZombieRenderer {
     }
   }
 
-  override showDamageEffect(damageType: string, amount: number): void {
-    super.showDamageEffect(damageType, amount);
+  override showDamageEffect(damageType: string, amount: number, impactAngle?: number): void {
+    super.showDamageEffect(damageType, amount, impactAngle);
     if (Math.random() < 0.3) {
       this.particles.emit(ParticleType.BLOOD_SPLATTER, 0, 0, {
         count: 2,

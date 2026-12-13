@@ -19,7 +19,8 @@ export interface ZombieRenderState {
 export interface IZombieRenderer {
   render(container: Container, state: ZombieRenderState): void;
   update(deltaTime: number, state: ZombieRenderState): void;
-  showDamageEffect(damageType: string, amount: number): void;
+  /** @param impactAngle direction the hit travels (source towards zombie), radians, if known */
+  showDamageEffect(damageType: string, amount: number, impactAngle?: number): void;
   playDeathAnimation(killerType?: string, impactAngle?: number): Promise<void>;
   destroy(): void;
   reset(): void;

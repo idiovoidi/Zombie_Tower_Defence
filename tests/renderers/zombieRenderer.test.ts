@@ -75,10 +75,27 @@ vi.mock('pixi.js', () => {
   class ColorMatrixFilter {
     matrix: number[] = [];
   }
-  return { Container, Graphics, ColorMatrixFilter };
+  class Sprite extends Container {
+    anchor = new Point();
+    texture: unknown;
+    constructor(texture?: unknown) {
+      super();
+      this.texture = texture;
+    }
+  }
+  class Texture {
+    constructor(public options?: unknown) {}
+  }
+  class BufferImageSource {
+    constructor(public options?: unknown) {}
+  }
+  return { Container, Graphics, ColorMatrixFilter, Sprite, Texture, BufferImageSource };
 });
 
 const { BasicZombieRenderer } = await import('../../src/renderers/zombies/BasicZombieRenderer');
+const { MAX_FILTER_FLASHES, getActiveFilterFlashCount } = await import(
+  '../../src/renderers/zombies/BaseZombieRenderer'
+);
 const { Container } = await import('pixi.js');
 
 type RigView = {
@@ -137,7 +154,50 @@ describe('zombie renderer rig', () => {
     r.render(parent, state({ direction: { x: 0, y: 1 } }));
     expect(r.getFacing()).toBe(-1);
 
-    r.render(parent, state({ direction: { x: 0.8, y: 0.6 } }));
+    // A later turn eases round on game time instead of snapping
+    const turned = state({ direction: { x: 0.8, y: 0.6 } });
+    r.render(parent, turned);
+    expect(r.getFacing()).toBe(1);
+    r.update(80, turned);
+    const mid = (r as unknown as RigView).rig.body.scale.x;
+    expect(mid).toBeGreaterThan(-1);
+    expect(mid).toBeLessThan(1);
+    r.update(200, turned);
     expect((r as unknown as RigView).rig.body.scale.x).toBe(1);
+  });
+
+  it('limits filter flashes and tints the rest of a crowd', () => {
+    const crowd = Array.from({ length: MAX_FILTER_FLASHES + 4 }, () => new BasicZombieRenderer());
+    const parent = new Container();
+    for (const r of crowd) {
+      r.render(parent, state());
+      r.flash(0xff0000, 100);
+    }
+    expect(getActiveFilterFlashCount()).toBe(MAX_FILTER_FLASHES);
+    const filtered = crowd.filter(r => (r.getGraphics() as { filters: unknown }).filters);
+    expect(filtered).toHaveLength(MAX_FILTER_FLASHES);
+    // The overflow flashes with a tint instead
+    const last = crowd[crowd.length - 1].getGraphics() as { tint: number };
+    expect(last.tint).not.toBe(0xffffff);
+
+    for (const r of crowd) {
+      r.update(150, state());
+    }
+    expect(getActiveFilterFlashCount()).toBe(0);
+    expect(last.tint).toBe(0xffffff);
+  });
+
+  it('flinches away from a hit and settles again', () => {
+    const r = new BasicZombieRenderer();
+    const parent = new Container();
+    r.render(parent, state());
+    const animator = (r as unknown as { animator: { getFlinch(): number } }).animator;
+    r.showDamageEffect('MachineGun', 30, Math.PI); // shot travelling -X: comes from ahead
+    r.update(40, state());
+    expect(animator.getFlinch()).toBeGreaterThan(0.1);
+    for (let i = 0; i < 60; i++) {
+      r.update(16, state());
+    }
+    expect(animator.getFlinch()).toBe(0);
   });
 });

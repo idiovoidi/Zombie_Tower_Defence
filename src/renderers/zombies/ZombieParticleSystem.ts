@@ -1,4 +1,4 @@
-import { Graphics } from 'pixi.js';
+import { BufferImageSource, Container, Sprite, Texture } from 'pixi.js';
 
 export enum ParticleType {
   BLOOD_SPLATTER = 0,
@@ -15,6 +15,16 @@ export enum ParticleType {
   GORE_CHUNK = 11,
 }
 
+/** How a particle moves once emitted (picked from its type). */
+enum Motion {
+  FALL = 0,
+  DECAY = 1,
+  FIRE = 2,
+  SMOKE = 3,
+  MIST = 4,
+  GORE = 5,
+}
+
 interface Particle {
   x: number;
   y: number;
@@ -22,15 +32,21 @@ interface Particle {
   vy: number;
   life: number;
   maxLife: number;
+  /** Radius in px. */
   size: number;
-  color: number;
   alpha: number;
-  /** Optional rotation for gore chunks */
   rotation: number;
-  /** Optional angular velocity */
   angularVelocity: number;
   /** Whether this particle leaves a trail */
   trail: boolean;
+  motion: Motion;
+  color: number;
+  sprite: Sprite;
+}
+
+interface TrailMark {
+  alpha: number;
+  sprite: Sprite;
 }
 
 export interface ParticleConfig {
@@ -50,23 +66,107 @@ export interface DirectionalConfig {
   spread: number;
 }
 
+/** Texture size and the radius of the shape drawn in it (px), so sprite scale = radius / R. */
+const TEX_SIZE = 32;
+const TEX_RADIUS = 15;
+/** Most trail marks one zombie keeps; the faintest gives way to a new one. */
+const MAX_TRAIL_MARKS = 60;
+
+let dotTexture: Texture | null = null;
+let chunkTexture: Texture | null = null;
+
+/**
+ * Rasterise a shape into a white RGBA texture with 4x4 supersampled edges. Built in memory (no
+ * canvas), so it works anywhere, and every zombie shares the same two textures.
+ */
+function makeShapeTexture(inside: (x: number, y: number) => boolean): Texture {
+  const data = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
+  const half = TEX_SIZE / 2;
+  for (let py = 0; py < TEX_SIZE; py++) {
+    for (let px = 0; px < TEX_SIZE; px++) {
+      let hits = 0;
+      for (let sy = 0; sy < 4; sy++) {
+        for (let sx = 0; sx < 4; sx++) {
+          if (inside(px + (sx + 0.5) / 4 - half, py + (sy + 0.5) / 4 - half)) {
+            hits++;
+          }
+        }
+      }
+      const i = (py * TEX_SIZE + px) * 4;
+      data[i] = 255;
+      data[i + 1] = 255;
+      data[i + 2] = 255;
+      data[i + 3] = Math.round((hits / 16) * 255);
+    }
+  }
+  return new Texture({
+    source: new BufferImageSource({ resource: data, width: TEX_SIZE, height: TEX_SIZE }),
+  });
+}
+
+/** Round particle (blood, smoke, fire, sparks). */
+function getDotTexture(): Texture {
+  dotTexture ??= makeShapeTexture((x, y) => x * x + y * y <= TEX_RADIUS * TEX_RADIUS);
+  return dotTexture;
+}
+
+/** Irregular gore chunk: the same four-point shape the chunks were drawn with, at rotation 0. */
+const CHUNK_POINTS = [
+  [0, 1],
+  [1.8, 0.7],
+  [3.6, 0.9],
+  [5.0, 0.6],
+].map(([a, r]) => [Math.cos(a) * r * TEX_RADIUS, Math.sin(a) * r * TEX_RADIUS]);
+
+function insideChunk(x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = CHUNK_POINTS.length - 1; i < CHUNK_POINTS.length; j = i++) {
+    const [xi, yi] = CHUNK_POINTS[i];
+    const [xj, yj] = CHUNK_POINTS[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function getChunkTexture(): Texture {
+  chunkTexture ??= makeShapeTexture(insideChunk);
+  return chunkTexture;
+}
+
+function motionFor(type: ParticleType): Motion {
+  switch (type) {
+    case ParticleType.DECAY_CLOUD:
+      return Motion.DECAY;
+    case ParticleType.FIRE:
+      return Motion.FIRE;
+    case ParticleType.SMOKE:
+      return Motion.SMOKE;
+    case ParticleType.BLOOD_MIST:
+      return Motion.MIST;
+    case ParticleType.GORE_CHUNK:
+      return Motion.GORE;
+    default:
+      return Motion.FALL;
+  }
+}
+
+/**
+ * Per-zombie particles (blood, gore, fire, smoke) as pooled sprites sharing two small textures.
+ * Moving a sprite only changes its transform, so a busy zombie costs a few quads per frame
+ * instead of re-tessellating every circle (the old Graphics version rebuilt all of them each
+ * frame, the biggest single cost with a crowd under fire).
+ */
 export class ZombieParticleSystem {
   private particles: Particle[] = [];
-  private graphics: Graphics;
+  private trails: TrailMark[] = [];
+  private readonly container: Container;
+  private readonly freeSprites: Sprite[] = [];
   private maxParticles = 150;
-  /** True while the graphics holds drawn particles, so an empty system skips the per-frame clear. */
-  private hasDrawn = false;
-  /** Trail positions from blood trail particles */
-  private trailPositions: Array<{
-    x: number;
-    y: number;
-    alpha: number;
-    size: number;
-    color: number;
-  }> = [];
 
   constructor() {
-    this.graphics = new Graphics();
+    this.container = new Container();
   }
 
   /**
@@ -109,24 +209,22 @@ export class ZombieParticleSystem {
         speed = config.velocity * (0.5 + Math.random() * 0.5);
       }
 
-      const isTrail = type === ParticleType.BLOOD_TRAIL || type === ParticleType.BLOOD_DRIP;
-
-      this.particles.push({
+      const gore = type === ParticleType.GORE_CHUNK;
+      const lifetime = config.lifetime || 1000;
+      this.add({
         x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        life: config.lifetime || 1000,
-        maxLife: config.lifetime || 1000,
-        size:
-          (config.size || 3) *
-          (0.7 + Math.random() * 0.6) *
-          (type === ParticleType.GORE_CHUNK ? 1.5 : 1),
-        color: this.getParticleColor(type),
+        life: lifetime,
+        maxLife: lifetime,
+        size: (config.size || 3) * (0.7 + Math.random() * 0.6) * (gore ? 1.5 : 1),
         alpha: type === ParticleType.BLOOD_MIST ? 0.5 : 1,
         rotation: Math.random() * Math.PI * 2,
-        angularVelocity: type === ParticleType.GORE_CHUNK ? (Math.random() - 0.5) * 10 : 0,
-        trail: isTrail,
+        angularVelocity: gore ? (Math.random() - 0.5) * 10 : 0,
+        trail: type === ParticleType.BLOOD_TRAIL || type === ParticleType.BLOOD_DRIP,
+        motion: motionFor(type),
+        color: getParticleColor(type),
       });
     }
   }
@@ -144,30 +242,76 @@ export class ZombieParticleSystem {
   ): void {
     if (this.particles.length >= this.maxParticles) return;
 
-    this.particles.push({
+    const lifetime = config.lifetime || 800;
+    this.add({
       x,
       y,
       vx: vx + (Math.random() - 0.5) * 20,
       vy: vy + (Math.random() - 0.5) * 20,
-      life: config.lifetime || 800,
-      maxLife: config.lifetime || 800,
+      life: lifetime,
+      maxLife: lifetime,
       size: (config.size || 2) * (0.8 + Math.random() * 0.4),
-      color: this.getParticleColor(type),
       alpha: 0.9,
       rotation: 0,
       angularVelocity: 0,
       trail: type === ParticleType.BLOOD_TRAIL,
+      motion: motionFor(type),
+      color: getParticleColor(type),
     });
+  }
+
+  private add(fields: Omit<Particle, 'sprite'>): void {
+    const sprite = this.takeSprite(
+      fields.motion === Motion.GORE ? getChunkTexture() : getDotTexture()
+    );
+    sprite.tint = fields.color;
+    const particle: Particle = { ...fields, sprite };
+    this.place(particle);
+    this.particles.push(particle);
+  }
+
+  private takeSprite(texture: Texture): Sprite {
+    let sprite = this.freeSprites.pop();
+    if (sprite) {
+      sprite.texture = texture;
+      sprite.visible = true;
+    } else {
+      sprite = new Sprite(texture);
+      sprite.anchor.set(0.5);
+      this.container.addChild(sprite);
+    }
+    sprite.rotation = 0;
+    return sprite;
+  }
+
+  private releaseSprite(sprite: Sprite): void {
+    sprite.visible = false;
+    this.freeSprites.push(sprite);
+  }
+
+  private place(p: Particle): void {
+    const s = p.sprite;
+    s.position.set(p.x, p.y);
+    s.scale.set(p.size / TEX_RADIUS);
+    s.alpha = p.alpha;
+    if (p.angularVelocity !== 0) {
+      s.rotation = p.rotation;
+    }
   }
 
   update(deltaTime: number): void {
     const dt = deltaTime / 1000;
 
-    // Decay trail positions
-    for (let i = this.trailPositions.length - 1; i >= 0; i--) {
-      this.trailPositions[i].alpha -= dt * 0.5;
-      if (this.trailPositions[i].alpha <= 0) {
-        this.trailPositions.splice(i, 1);
+    // Fade trail marks (swap-remove: their order doesn't matter)
+    for (let i = this.trails.length - 1; i >= 0; i--) {
+      const mark = this.trails[i];
+      mark.alpha -= dt * 0.5;
+      if (mark.alpha <= 0) {
+        this.releaseSprite(mark.sprite);
+        this.trails[i] = this.trails[this.trails.length - 1];
+        this.trails.pop();
+      } else {
+        mark.sprite.alpha = mark.alpha;
       }
     }
 
@@ -178,47 +322,43 @@ export class ZombieParticleSystem {
       p.y += p.vy * dt;
       p.rotation += p.angularVelocity * dt;
 
-      // Different physics for different particle types
-      if (p.color === 0x006600) {
-        // Decay cloud floats up slowly
-        p.vy -= 20 * dt;
-        p.vx *= 0.98;
-      } else if (p.color === 0xff6600) {
-        // Fire particles rise up with turbulence
-        p.vy -= 60 * dt;
-        p.vx += (Math.random() - 0.5) * 30 * dt;
-        p.vx *= 0.95;
-      } else if (p.color === 0x333333) {
-        // Smoke rises slowly with spread
-        p.vy -= 30 * dt;
-        p.vx *= 0.97;
-      } else if (p.color === 0x440000 || p.color === 0x550000) {
-        // Blood mist: slow expansion, rises slightly
-        p.vy -= 10 * dt;
-        p.vx *= 0.96;
-        p.vy *= 0.96;
-        // Grow over time
-        p.size += dt * 3;
-      } else if (p.color === 0x551111) {
-        // Gore chunks: heavy gravity
-        p.vy += 350 * dt;
-        p.vx *= 0.98;
-      } else {
-        // Blood particles fall with gravity
-        p.vy += 200 * dt;
+      switch (p.motion) {
+        case Motion.DECAY:
+          // Decay cloud floats up slowly
+          p.vy -= 20 * dt;
+          p.vx *= 0.98;
+          break;
+        case Motion.FIRE:
+          // Fire particles rise up with turbulence
+          p.vy -= 60 * dt;
+          p.vx += (Math.random() - 0.5) * 30 * dt;
+          p.vx *= 0.95;
+          break;
+        case Motion.SMOKE:
+          // Smoke rises slowly with spread
+          p.vy -= 30 * dt;
+          p.vx *= 0.97;
+          break;
+        case Motion.MIST:
+          // Blood mist: slow expansion, rises slightly, grows over time
+          p.vy -= 10 * dt;
+          p.vx *= 0.96;
+          p.vy *= 0.96;
+          p.size += dt * 3;
+          break;
+        case Motion.GORE:
+          // Gore chunks: heavy gravity
+          p.vy += 350 * dt;
+          p.vx *= 0.98;
+          break;
+        default:
+          // Blood particles fall with gravity
+          p.vy += 200 * dt;
       }
 
-      // Leave trail positions for blood trails
-      if (p.trail && p.life > p.maxLife * 0.3) {
-        if (Math.random() > 0.6) {
-          this.trailPositions.push({
-            x: p.x,
-            y: p.y,
-            alpha: 0.6,
-            size: p.size * 0.5,
-            color: p.color,
-          });
-        }
+      // Leave trail marks for blood trails
+      if (p.trail && p.life > p.maxLife * 0.3 && Math.random() > 0.6) {
+        this.addTrailMark(p);
       }
 
       p.life -= deltaTime;
@@ -230,102 +370,95 @@ export class ZombieParticleSystem {
       }
 
       if (p.life <= 0) {
-        this.particles.splice(i, 1);
-      }
-    }
-  }
-
-  render(): void {
-    if (this.particles.length === 0 && this.trailPositions.length === 0) {
-      if (this.hasDrawn) {
-        this.graphics.clear();
-        this.hasDrawn = false;
-      }
-      return;
-    }
-    this.graphics.clear();
-    this.hasDrawn = true;
-
-    // Render trail positions (persistent blood marks)
-    for (const trail of this.trailPositions) {
-      this.graphics
-        .circle(trail.x, trail.y, trail.size)
-        .fill({ color: trail.color, alpha: trail.alpha });
-    }
-
-    // Render particles
-    for (const p of this.particles) {
-      if (p.angularVelocity !== 0) {
-        // Gore chunks: irregular shapes
-        const s = p.size;
-        this.graphics.save();
-        // Draw rotated irregular shape
-        this.graphics
-          .moveTo(p.x + Math.cos(p.rotation) * s, p.y + Math.sin(p.rotation) * s)
-          .lineTo(
-            p.x + Math.cos(p.rotation + 1.8) * s * 0.7,
-            p.y + Math.sin(p.rotation + 1.8) * s * 0.7
-          )
-          .lineTo(
-            p.x + Math.cos(p.rotation + 3.6) * s * 0.9,
-            p.y + Math.sin(p.rotation + 3.6) * s * 0.9
-          )
-          .lineTo(
-            p.x + Math.cos(p.rotation + 5.0) * s * 0.6,
-            p.y + Math.sin(p.rotation + 5.0) * s * 0.6
-          )
-          .closePath()
-          .fill({ color: p.color, alpha: p.alpha });
-        this.graphics.restore();
+        this.releaseSprite(p.sprite);
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
       } else {
-        this.graphics.circle(p.x, p.y, p.size).fill({ color: p.color, alpha: p.alpha });
+        this.place(p);
       }
     }
   }
 
-  private getParticleColor(type: ParticleType): number {
-    switch (type) {
-      case ParticleType.BLOOD_SPLATTER:
-        return [0x8b0000, 0xa00000, 0x7a0000][Math.floor(Math.random() * 3)];
-      case ParticleType.BLOOD_DRIP:
-        return 0x8b0000;
-      case ParticleType.BLOOD_MIST:
-        return [0x440000, 0x550000][Math.floor(Math.random() * 2)];
-      case ParticleType.BLOOD_TRAIL:
-        return [0x8b0000, 0x660000][Math.floor(Math.random() * 2)];
-      case ParticleType.GORE_CHUNK:
-        return [0x551111, 0x661111, 0x441111][Math.floor(Math.random() * 3)];
-      case ParticleType.DECAY_CLOUD:
-        return 0x006600;
-      case ParticleType.SPARKS:
-        return 0xffff00;
-      case ParticleType.SMOKE:
-        return 0x333333;
-      case ParticleType.FIRE:
-        return 0xff6600;
-      case ParticleType.ELECTRICITY:
-        return 0x00ffff;
-      case ParticleType.BONE_FRAGMENTS:
-        return 0xeeeeee;
-      case ParticleType.METAL_SHARDS:
-        return 0x888888;
-      default:
-        return 0xffffff;
+  private addTrailMark(p: Particle): void {
+    let mark: TrailMark;
+    if (this.trails.length >= MAX_TRAIL_MARKS) {
+      // Reuse the faintest mark rather than growing without bound
+      let faintest = 0;
+      for (let i = 1; i < this.trails.length; i++) {
+        if (this.trails[i].alpha < this.trails[faintest].alpha) {
+          faintest = i;
+        }
+      }
+      mark = this.trails[faintest];
+    } else {
+      mark = { alpha: 0, sprite: this.takeSprite(getDotTexture()) };
+      this.trails.push(mark);
     }
+    mark.alpha = 0.6;
+    const s = mark.sprite;
+    s.tint = p.color;
+    s.position.set(p.x, p.y);
+    s.scale.set((p.size * 0.5) / TEX_RADIUS);
+    s.alpha = mark.alpha;
   }
 
   clear(): void {
+    for (const p of this.particles) {
+      this.releaseSprite(p.sprite);
+    }
+    for (const mark of this.trails) {
+      this.releaseSprite(mark.sprite);
+    }
     this.particles = [];
-    this.trailPositions = [];
+    this.trails = [];
   }
 
   destroy(): void {
-    this.graphics.destroy({ children: true });
+    // The shared textures stay alive for the other zombies
+    this.container.destroy({ children: true });
     this.particles = [];
-    this.trailPositions = [];
+    this.trails = [];
+    this.freeSprites.length = 0;
   }
 
-  getGraphics(): Graphics {
-    return this.graphics;
+  /** Display object holding the particles (added to the zombie's container). */
+  getGraphics(): Container {
+    return this.container;
+  }
+
+  /** Live particles (for tests and tuning). */
+  getParticleCount(): number {
+    return this.particles.length;
+  }
+}
+
+function getParticleColor(type: ParticleType): number {
+  switch (type) {
+    case ParticleType.BLOOD_SPLATTER:
+      return [0x8b0000, 0xa00000, 0x7a0000][Math.floor(Math.random() * 3)];
+    case ParticleType.BLOOD_DRIP:
+      return 0x8b0000;
+    case ParticleType.BLOOD_MIST:
+      return [0x440000, 0x550000][Math.floor(Math.random() * 2)];
+    case ParticleType.BLOOD_TRAIL:
+      return [0x8b0000, 0x660000][Math.floor(Math.random() * 2)];
+    case ParticleType.GORE_CHUNK:
+      return [0x551111, 0x661111, 0x441111][Math.floor(Math.random() * 3)];
+    case ParticleType.DECAY_CLOUD:
+      return 0x006600;
+    case ParticleType.SPARKS:
+      return 0xffff00;
+    case ParticleType.SMOKE:
+      return 0x333333;
+    case ParticleType.FIRE:
+      return 0xff6600;
+    case ParticleType.ELECTRICITY:
+      return 0x00ffff;
+    case ParticleType.BONE_FRAGMENTS:
+      return 0xeeeeee;
+    case ParticleType.METAL_SHARDS:
+      return 0x888888;
+    default:
+      return 0xffffff;
   }
 }

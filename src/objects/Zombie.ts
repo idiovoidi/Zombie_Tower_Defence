@@ -459,9 +459,13 @@ export class Zombie extends GameObject {
     const actualDamage = this.healthComponent.takeDamage(appliedDamage);
     const nextRatio = this.getHealthRatio();
 
-    // Visual feedback for damage via renderer
+    // Visual feedback for damage via renderer (flinch and blood go along the shot's path)
     if (this.renderer) {
-      this.renderer.showDamageEffect(towerType || 'unknown', actualDamage);
+      const impactAngle =
+        sourceX !== undefined && sourceY !== undefined
+          ? Math.atan2(this.position.y - sourceY, this.position.x - sourceX)
+          : undefined;
+      this.renderer.showDamageEffect(towerType || 'unknown', actualDamage, impactAngle);
     }
 
     // Check if zombie is dead

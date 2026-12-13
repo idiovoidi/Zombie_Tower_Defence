@@ -1,5 +1,6 @@
-import type { Graphics } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
 import { multiplyTint } from '../lighting/zombieLighting';
+import type { JointPose } from './rig/jointPose';
 
 /**
  * A single bone in the ragdoll skeleton.
@@ -176,6 +177,9 @@ export class RagdollSkeleton {
   private darkColor: number;
   private style: RagdollStyle = {};
   private groundHitCooldown = new Map<string, number>();
+  /** Retained display (see buildView): one pre-drawn Graphics per bone, moved each frame. */
+  private boneViews: Array<{ bone: RagdollBone; g: Graphics }> = [];
+  private eyeGlowView: Graphics | null = null;
 
   // Callback for blood emission during ragdoll
   public onBloodEmit: ((x: number, y: number, vx: number, vy: number) => void) | null = null;
@@ -243,6 +247,65 @@ export class RagdollSkeleton {
 
       bone.x = parentTipX + bone.x;
       bone.y = parentTipY + bone.y;
+    }
+  }
+
+  /**
+   * Start the fall from the living zombie's pose instead of the default stance: bone angles come
+   * from the rig's joints (three-quarter view, facing +X), mirrored for `facing` -1, then the
+   * bones are re-chained from the torso. Call after initializeFromPose, before any update.
+   */
+  public matchPose(pose: JointPose, facing: 1 | -1): void {
+    const down = Math.PI / 2;
+    const torso = down + pose.torsoLean;
+    // Legs hang from the hips (they don't turn with the torso); arms hang along the torso
+    const legL = down - pose.hipL;
+    const legR = down - pose.hipR;
+    const armL = torso - pose.shoulderL;
+    const armR = torso - pose.shoulderR;
+    const angles: Record<string, number> = {
+      torso,
+      leg_l: legL,
+      shin_l: legL + pose.kneeL,
+      leg_r: legR,
+      shin_r: legR + pose.kneeR,
+      arm_l: armL,
+      forearm_l: armL - pose.elbowL,
+      arm_r: armR,
+      forearm_r: armR - pose.elbowR,
+    };
+    for (const [name, angle] of Object.entries(angles)) {
+      const bone = this.bones.get(name);
+      if (bone) {
+        // Mirroring across the vertical axis maps angle a to PI - a
+        bone.angle = facing === 1 ? angle : Math.PI - angle;
+      }
+    }
+    // The neck's limits only allow the head on one side of vertical, so it starts at the end of
+    // its range nearest upright whichever way the zombie faced (and nods forward as it falls)
+    const head = this.bones.get('head');
+    const torsoBone = this.bones.get('torso');
+    if (head && torsoBone) {
+      head.angle = torsoBone.angle - Math.PI * 0.9;
+    }
+    // The ragdoll's joint limits are a mirrored front view (each side bends one way), so a side-
+    // view pose can break them on one side: start inside the limits rather than snapping on frame 1
+    for (const c of this.constraints) {
+      const a = this.bones.get(c.boneA);
+      const b = this.bones.get(c.boneB);
+      if (!a || !b) continue;
+      let rel = b.angle - a.angle;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      b.angle = a.angle + Math.min(c.maxAngle, Math.max(c.minAngle, rel));
+    }
+    // Re-chain child joints onto their parents' new attachment points
+    for (let i = 1; i < this.boneOrder.length; i++) {
+      const bone = this.bones.get(this.boneOrder[i]);
+      const parent = bone?.parent ? this.bones.get(bone.parent) : undefined;
+      if (!bone || !parent) continue;
+      bone.x = parent.x + Math.cos(parent.angle) * parent.length * bone.attachT;
+      bone.y = parent.y + Math.sin(parent.angle) * parent.length * bone.attachT;
     }
   }
 
@@ -541,12 +604,62 @@ export class RagdollSkeleton {
       if (!bone || bone.hidden) continue;
       if (name === 'head') {
         this.drawHead(graphics, bone, alpha);
+        this.drawEyeGlow(graphics, bone, alpha * this.eyeGlowLevel());
       } else if (name === 'torso') {
         this.drawTorso(graphics, bone, alpha);
       } else {
         this.drawLimb(graphics, bone, alpha);
       }
     }
+  }
+
+  /**
+   * Retained-mode display of the ragdoll: each bone is drawn once, in its own frame, into its own
+   * Graphics, and syncView() then only moves and rotates them. Bone shapes never change after
+   * setup (detached / lost limbs are decided before the fall), so nothing is re-tessellated per
+   * frame, unlike render(), which rebuilds every shape and is kept for the one-off corpse capture.
+   */
+  public buildView(): Container {
+    const view = new Container();
+    this.boneViews = [];
+    this.eyeGlowView = null;
+    for (const name of RENDER_ORDER) {
+      const bone = this.bones.get(name);
+      if (!bone || bone.hidden) continue;
+      const local: RagdollBone = { ...bone, x: 0, y: 0, angle: 0 };
+      const g = new Graphics();
+      if (name === 'head') {
+        this.drawHead(g, local, 1);
+        const glow = new Graphics();
+        this.drawEyeGlow(glow, local, 1);
+        g.addChild(glow);
+        this.eyeGlowView = glow;
+      } else if (name === 'torso') {
+        this.drawTorso(g, local, 1);
+      } else {
+        this.drawLimb(g, local, 1);
+      }
+      view.addChild(g);
+      this.boneViews.push({ bone, g });
+    }
+    this.syncView();
+    return view;
+  }
+
+  /** Move the retained bone drawings to the bones' current positions (cheap: transforms only). */
+  public syncView(): void {
+    for (const { bone, g } of this.boneViews) {
+      g.position.set(bone.x, bone.y);
+      g.rotation = bone.angle;
+    }
+    if (this.eyeGlowView) {
+      this.eyeGlowView.alpha = this.eyeGlowLevel();
+    }
+  }
+
+  /** Dead eyes: the glow gutters out over the first 0.7 s, leaving dull sockets. */
+  private eyeGlowLevel(): number {
+    return Math.max(0.12, 1 - this.elapsedTime / 700);
   }
 
   private shade(color: number, factor = 1): number {
@@ -705,12 +818,10 @@ export class RagdollSkeleton {
       alpha: alpha * 0.95,
     });
 
-    // Dead eyes: the glow gutters out, leaving dull sockets
-    const dim = Math.max(0.12, 1 - this.elapsedTime / 700);
+    // Eye sockets (the glow is drawn by drawEyeGlow so it can fade without a redraw)
     for (const side of [-1, 1]) {
       const [ex, ey] = at(side * r * 0.38, -r * 0.1);
       g.circle(ex, ey, r * 0.22).fill({ color: 0x000000, alpha: alpha * 0.9 });
-      g.circle(ex, ey, r * 0.12).fill({ color: this.eyeColor, alpha: alpha * dim });
     }
     const [mx, my] = at(0, r * 0.6);
     g.ellipse(mx, my, r * 0.4, r * 0.16).fill({ color: 0x000000, alpha: alpha * 0.85 });
@@ -719,6 +830,23 @@ export class RagdollSkeleton {
       const [hx, hy] = at(r * 0.15, -r * 0.55);
       g.circle(hx, hy, r * 0.3).fill({ color: this.bloodColor(), alpha: alpha * 0.95 });
       g.circle(hx, hy, r * 0.13).fill({ color: 0x1a0505, alpha: alpha });
+    }
+  }
+
+  /** The fading eye glow, positioned like drawHead's sockets. */
+  private drawEyeGlow(g: Graphics, bone: RagdollBone, alpha: number): void {
+    const tipX = bone.x + Math.cos(bone.angle) * bone.length;
+    const tipY = bone.y + Math.sin(bone.angle) * bone.length;
+    const r = bone.width * 0.55;
+    const ca = Math.cos(bone.angle + Math.PI / 2);
+    const sa = Math.sin(bone.angle + Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const lx = side * r * 0.38;
+      const ly = -r * 0.1;
+      g.circle(tipX + ca * lx - sa * ly, tipY + sa * lx + ca * ly, r * 0.12).fill({
+        color: this.eyeColor,
+        alpha,
+      });
     }
   }
 

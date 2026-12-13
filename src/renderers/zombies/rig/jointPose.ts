@@ -43,10 +43,12 @@ export const REST_POSE: Readonly<JointPose> = {
   prone: 0,
 };
 
+const POSE_KEYS = Object.keys(REST_POSE) as Array<keyof JointPose>;
+
 /** Linear blend of two poses (t = 0 gives a, 1 gives b). */
 export function lerpPose(a: JointPose, b: JointPose, t: number): JointPose {
   const out = { ...a };
-  for (const key of Object.keys(a) as Array<keyof JointPose>) {
+  for (const key of POSE_KEYS) {
     out[key] = a[key] + (b[key] - a[key]) * t;
   }
   return out;

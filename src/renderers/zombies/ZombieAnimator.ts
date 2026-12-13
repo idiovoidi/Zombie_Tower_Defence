@@ -34,6 +34,8 @@ export interface GaitStyle {
   limpBias: number;
   /** Random personality twitches (0 = none, e.g. machines). */
   twitch: number;
+  /** How hard hits jerk the body (1 = full flinch; heavy types shrug hits off). */
+  hitResponse: number;
 }
 
 const ALL_LIMBS: LimbFlags = {
@@ -60,6 +62,7 @@ const GAITS = {
     headBob: 0.12,
     stepSharpness: 0.6,
     limpBias: 0.15,
+    hitResponse: 1,
     twitch: 1,
   },
   FAST: {
@@ -71,6 +74,7 @@ const GAITS = {
     headBob: 0.06,
     stepSharpness: 0.55,
     limpBias: 0.05,
+    hitResponse: 1.1,
     twitch: 0.6,
   },
   TANK: {
@@ -82,6 +86,7 @@ const GAITS = {
     headBob: 0.05,
     stepSharpness: 0.45,
     limpBias: 0.2,
+    hitResponse: 0.45,
     twitch: 0.6,
   },
   BOSS: {
@@ -93,6 +98,7 @@ const GAITS = {
     headBob: 0.04,
     stepSharpness: 0.4,
     limpBias: 0.25,
+    hitResponse: 0.3,
     twitch: 0.5,
   },
   NECRO_TANK: {
@@ -104,6 +110,7 @@ const GAITS = {
     headBob: 0.045,
     stepSharpness: 0.42,
     limpBias: 0.22,
+    hitResponse: 0.35,
     twitch: 0.5,
   },
   STEALTH: {
@@ -115,6 +122,7 @@ const GAITS = {
     headBob: 0.12,
     stepSharpness: 0.7,
     limpBias: 0.1,
+    hitResponse: 0.9,
     twitch: 0.8,
   },
   SWARM: {
@@ -126,6 +134,7 @@ const GAITS = {
     headBob: 0.25,
     stepSharpness: 0.5,
     limpBias: 0.15,
+    hitResponse: 1.2,
     twitch: 1.2,
   },
   ARMORED: {
@@ -137,6 +146,7 @@ const GAITS = {
     headBob: 0.05,
     stepSharpness: 0.5,
     limpBias: 0.12,
+    hitResponse: 0.6,
     twitch: 0.6,
   },
   MECHANICAL: {
@@ -148,13 +158,39 @@ const GAITS = {
     headBob: 0.02,
     stepSharpness: 0.85,
     limpBias: 0,
+    hitResponse: 0.5,
     twitch: 0,
   },
 } satisfies Record<string, GaitStyle>;
 
+/** Spring stiffness / damping of the hit flinch (per s^2, per s): a quick jerk with one rebound. */
+const FLINCH_STIFFNESS = 320;
+const FLINCH_DAMPING = 14;
+/** Largest flinch the spring is allowed to reach (stacked hits saturate instead of folding the body). */
+const MAX_FLINCH = 1.1;
+/** How much each zombie's gait differs from its type's (+/- fraction), so a crowd isn't in lockstep. */
+const GAIT_VARIATION = 0.12;
+
 /** Gait personality for an animator type (falls back to BASIC). */
 export function getGaitStyle(zombieType: string): GaitStyle {
   return (GAITS as Record<string, GaitStyle | undefined>)[zombieType] ?? GAITS.BASIC;
+}
+
+/**
+ * A copy of `base` with each shape parameter nudged by up to +/-`amount` (fraction) using `rand`,
+ * so zombies of one type share a walk but no two are identical. Twitch and hit response stay.
+ */
+export function varyGait(base: GaitStyle, rand: () => number, amount = GAIT_VARIATION): GaitStyle {
+  const vary = (v: number) => v * (1 + (rand() * 2 - 1) * amount);
+  return {
+    ...base,
+    legSwing: vary(base.legSwing),
+    armReach: vary(base.armReach),
+    armSwing: vary(base.armSwing),
+    lean: vary(base.lean),
+    bob: vary(base.bob),
+    headBob: vary(base.headBob),
+  };
 }
 
 /**
@@ -187,11 +223,65 @@ export class ZombieAnimator {
   private speed = 0;
   private legLen = 7.5;
   private armLen = 7;
+  /** Hit flinch spring: 0 = at rest, ~1 = full jerk; velocity in units / s. */
+  private flinch = 0;
+  private flinchVel = 0;
+  /** +1 = last hit came from ahead (snaps back), -1 = from behind (shoved forward). */
+  private flinchDir = 1;
+  /** Small fixed difference between the two arms (rad), so the reach isn't mirror-perfect. */
+  private armOffset = 0;
 
   constructor(zombieType: string) {
-    this.gait = getGaitStyle(zombieType);
+    this.gait = varyGait(getGaitStyle(zombieType), Math.random);
+    this.armOffset = (Math.random() - 0.5) * 0.25 * this.gait.armReach;
     this.phaseOffset = Math.random() * TAU;
     this.stridePhase = this.phaseOffset;
+  }
+
+  /**
+   * Kick the flinch spring. `strength` 0..1 (scaled by the type's hit response); `fromAhead`
+   * picks the direction the upper body jerks.
+   */
+  hit(strength: number, fromAhead: boolean): void {
+    const s = Math.max(0, Math.min(1, strength)) * this.gait.hitResponse;
+    if (s <= 0) {
+      return;
+    }
+    const dir = fromAhead ? 1 : -1;
+    if (dir !== this.flinchDir && Math.abs(this.flinch) > 0.05) {
+      // Direction change mid-flinch: carry the current displacement over to the new side
+      this.flinch = -this.flinch;
+      this.flinchVel = -this.flinchVel;
+    }
+    this.flinchDir = dir;
+    this.flinchVel += s * 20;
+  }
+
+  /** Current flinch amount (0 = at rest), for tests. */
+  getFlinch(): number {
+    return this.flinch;
+  }
+
+  private updateFlinch(dt: number): void {
+    if (this.flinch === 0 && this.flinchVel === 0) {
+      return;
+    }
+    // Semi-implicit Euler in small steps so it stays stable at 4x game speed
+    let left = dt;
+    while (left > 0) {
+      const h = Math.min(left, 1 / 120);
+      left -= h;
+      this.flinchVel += (-FLINCH_STIFFNESS * this.flinch - FLINCH_DAMPING * this.flinchVel) * h;
+      this.flinch += this.flinchVel * h;
+      if (this.flinch > MAX_FLINCH) {
+        this.flinch = MAX_FLINCH;
+        this.flinchVel = Math.min(0, this.flinchVel);
+      }
+    }
+    if (Math.abs(this.flinch) < 0.002 && Math.abs(this.flinchVel) < 0.02) {
+      this.flinch = 0;
+      this.flinchVel = 0;
+    }
   }
 
   /** Limb lengths from the rig layout (px), used to match stride and pull length to speed. */
@@ -219,6 +309,8 @@ export class ZombieAnimator {
     this.twitchValue = 0;
     this.limbs = { ...ALL_LIMBS };
     this.currentState = AnimationState.WALK;
+    this.flinch = 0;
+    this.flinchVel = 0;
   }
 
   update(
@@ -265,9 +357,39 @@ export class ZombieAnimator {
       this.twitchTimer = 0;
     }
     this.twitchValue *= 0.9;
+
+    this.updateFlinch(dt);
   }
 
   getCurrentFrame(): AnimationData {
+    const frame = this.getBaseFrame();
+    if (this.flinch !== 0) {
+      this.applyFlinch(frame);
+    }
+    return frame;
+  }
+
+  /**
+   * Layer the hit flinch over a pose: the head whips and the torso jerks along the shot, the arms
+   * fly up, the hips get knocked a pixel or two. Prone zombies mostly jerk the head and arms.
+   */
+  private applyFlinch(frame: AnimationData): void {
+    const j = frame.joints;
+    const f = this.flinch;
+    const k = f * this.flinchDir;
+    const upright = 1 - j.prone * 0.7;
+    j.torsoLean -= k * 0.42 * upright;
+    j.headTilt -= k * 0.55;
+    j.headShift -= k * 0.9;
+    j.pelvisSway -= k * 1.4 * upright;
+    j.shoulderL += Math.abs(f) * 0.45;
+    j.shoulderR += Math.abs(f) * 0.3;
+    j.elbowL -= f * 0.25;
+    j.elbowR += f * 0.15;
+    frame.bodyBob -= Math.abs(f) * 0.5;
+  }
+
+  private getBaseFrame(): AnimationData {
     const upright =
       this.currentState === AnimationState.IDLE ||
       (this.currentState === AnimationState.CRAWL && this.speed <= 0)
@@ -325,9 +447,9 @@ export class ZombieAnimator {
       kneeL: 0.08 + liftFar * kneeAmp,
       kneeR: 0.08 + liftNear * kneeAmp,
       shoulderL: this.limbs.leftArm
-        ? reach + nearStep * gait.armSwing - this.damageLevel * 0.15
+        ? reach + this.armOffset + nearStep * gait.armSwing - this.damageLevel * 0.15
         : 0,
-      shoulderR: this.limbs.rightArm ? reach + farStep * gait.armSwing : 0,
+      shoulderR: this.limbs.rightArm ? reach - this.armOffset + farStep * gait.armSwing : 0,
       elbowL: 0.25 + reach * 0.25 + Math.max(0, nearStep) * 0.25,
       elbowR: 0.25 + reach * 0.25 + Math.max(0, farStep) * 0.25,
       // Hunched forward; leans into each plant and more when hurt

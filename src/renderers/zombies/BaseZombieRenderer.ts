@@ -75,8 +75,8 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
   // Ragdoll death state
   private ragdoll: RagdollSkeleton | null = null;
   private isInRagdollDeath = false;
-  private ragdollGraphics: Graphics | null = null;
-  private ragdollAlpha = 1;
+  /** Retained ragdoll display: blood pool + pre-drawn bones, moved each frame (no redraws). */
+  private ragdollView: Container | null = null;
   private ragdollGore: RagdollGore | null = null;
   private ragdollGroundY = 18;
   /** Final resting pose of the ragdoll, handed to the corpse system once it settles. */
@@ -108,6 +108,16 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
   private appliedTint = -1;
   /** Ms left on the hit flash (a filter overlay, so it can brighten as well as darken). */
   private flashRemaining = 0;
+  /** How the current flash is shown: a colour-matrix filter, or a tint once the filter budget is used. */
+  private flashMode: 'none' | 'filter' | 'tint' = 'none';
+  /** Flash colour multiplied into the tint when the filter budget is spent (0xffffff = none). */
+  private flashTint = 0xffffff;
+  /** Body scale.x at the start of a turn; the body eases from it to the new facing. */
+  private turnFrom: number = 1;
+  /** Turn progress 0..1 (1 = not turning). */
+  private turnT = 1;
+  /** Max health seen in the last update, to size hit flinches. */
+  private lastMaxHealth = 100;
   private currentLimbs: LimbFlags = {
     leftArm: true,
     rightArm: true,
@@ -156,9 +166,8 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
       this.initParts();
     }
 
-    // While dying the death animation owns the body; only the particles keep drawing
+    // While dying the death animation owns the body (particles are sprites moved in update)
     if (this.dying) {
-      this.particles.render();
       return;
     }
 
@@ -179,9 +188,8 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
       this.lastHealthPercent = healthPercent;
     }
 
-    // Apply health tint and render particles
+    // Apply health tint (particles are sprites, already moved in update)
     this.applyHealthTint(healthPercent);
-    this.particles.render();
 
     // Allow subclasses to apply custom effects
     this.applyCustomEffects(healthPercent);
@@ -301,14 +309,32 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
    */
   private updateFacing(direction: { x: number; y: number } | undefined): void {
     const dx = direction?.x ?? 0;
+    const wasSet = this.facingSet;
     const next = nextFacing(this.facing, dx, this.facingSet);
     if (Math.abs(dx) > 0.05) {
       this.facingSet = true;
     }
-    if (next !== this.facing || this.rig.body.scale.x !== next) {
+    if (next !== this.facing) {
+      // A clear new heading: ease the body round (it narrows to edge-on and opens the other way)
+      // instead of snapping. The very first heading is taken at once.
+      this.turnFrom = wasSet ? this.rig.body.scale.x : next;
+      this.turnT = wasSet ? 0 : 1;
       this.facing = next;
+    }
+    if (this.turnT >= 1 && this.rig.body.scale.x !== next) {
       this.rig.body.scale.x = next;
     }
+  }
+
+  /** Advance a turn-around on game time. */
+  private updateTurn(deltaTime: number): void {
+    if (this.turnT >= 1 || !this.isInitialized) {
+      return;
+    }
+    this.turnT = Math.min(1, this.turnT + deltaTime / TURN_MS);
+    const t = this.turnT;
+    const eased = t * t * (3 - 2 * t);
+    this.rig.body.scale.x = this.turnFrom + (this.facing - this.turnFrom) * eased;
   }
 
   /** Current facing: 1 = towards +X, -1 = towards -X. */
@@ -329,6 +355,10 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     if (state.limbs) {
       this.currentLimbs = state.limbs;
     }
+    if (state.maxHealth > 0) {
+      this.lastMaxHealth = state.maxHealth;
+    }
+    this.updateTurn(deltaTime);
     this.particles.update(deltaTime);
     this.updateBurningEffect(deltaTime);
     this.updateFlash(deltaTime);
@@ -337,11 +367,15 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     if (this.isInRagdollDeath && this.ragdoll) {
       this.ragdoll.update(deltaTime);
 
-      // Render ragdoll onto its dedicated graphics: blood on the ground first, then the body
-      if (this.ragdollGraphics && !this.ragdollGraphics.destroyed) {
-        this.ragdollGraphics.clear();
-        this.drawRagdollFrame(this.ragdollGraphics, deltaTime);
-      }
+      // Move the pre-drawn bones and spread the blood pool (transforms only, nothing redrawn)
+      this.ragdollGore?.update(
+        deltaTime,
+        this.ragdoll.getCenterOfMass().x,
+        this.ragdollGroundY,
+        this.ragdoll.isSettled()
+      );
+      this.ragdollGore?.syncView();
+      this.ragdoll.syncView();
 
       // Once settled, hold the pose briefly, then hand it over as the corpse
       if (this.settleDelay < 0) {
@@ -376,7 +410,22 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
       return;
     }
     this.flashRemaining = Math.max(this.flashRemaining, durationMs);
-    this.container.filters = [getFlashFilter(color)];
+    if (this.flashMode === 'none') {
+      // Each filtered zombie costs the GPU its own offscreen pass, so only so many flash with the
+      // filter at once; the rest of a crowd flashes with a (cheap) tint instead
+      if (activeFilterFlashes < MAX_FILTER_FLASHES) {
+        activeFilterFlashes++;
+        this.flashMode = 'filter';
+      } else {
+        this.flashMode = 'tint';
+      }
+    }
+    if (this.flashMode === 'filter') {
+      this.container.filters = [getFlashFilter(color)];
+    } else {
+      this.flashTint = tintFlashColor(color);
+      this.applyComposedTint();
+    }
   }
 
   private updateFlash(deltaTime: number): void {
@@ -391,18 +440,43 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
 
   private clearFlash(): void {
     this.flashRemaining = 0;
-    if (!this.container.destroyed) {
-      this.container.filters = null;
+    if (this.flashMode === 'filter') {
+      activeFilterFlashes = Math.max(0, activeFilterFlashes - 1);
+      if (!this.container.destroyed) {
+        this.container.filters = null;
+      }
+    } else if (this.flashMode === 'tint') {
+      this.flashTint = 0xffffff;
+      this.applyComposedTint();
     }
+    this.flashMode = 'none';
   }
 
-  showDamageEffect(damageType: string, _amount: number): void {
+  /**
+   * Hit feedback: flash, a flinch away from the shot and blood thrown out of the far side.
+   * @param impactAngle direction the hit travels (from the source towards the zombie), radians
+   */
+  showDamageEffect(damageType: string, amount: number, impactAngle?: number): void {
+    if (this.dying) {
+      return;
+    }
     this.flash(this.DAMAGE_FLASH_TINT, 100);
 
-    // Emit directional damage particles if we have a damage direction
+    // Flinch: bigger hits (relative to max health) jerk harder; heavy types shrug more off
+    if (amount > 0) {
+      const strength = 0.35 + Math.min(0.65, (amount / this.lastMaxHealth) * 3);
+      // Pushed back when the shot comes from ahead of the facing, shoved forward from behind
+      const fromAhead = impactAngle === undefined ? true : Math.cos(impactAngle) * this.facing <= 0;
+      this.animator.hit(strength, fromAhead);
+    }
+
+    // Blood sprays out along the shot's path when we know it, else in a random cone
     const direction =
       damageType !== 'unknown'
-        ? { angle: Math.random() * Math.PI * 2, spread: Math.PI * 1.5 }
+        ? {
+            angle: impactAngle ?? Math.random() * Math.PI * 2,
+            spread: impactAngle === undefined ? Math.PI * 1.5 : Math.PI * 0.8,
+          }
         : undefined;
 
     for (const p of this.DAMAGE_PARTICLES) {
@@ -489,18 +563,21 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
 
     // The ragdoll draws between the (hidden) living body and the particles, so death particles
     // and blood trails stay visible above it
-    this.ragdollGraphics = new Graphics();
-    const particleGraphics = this.particles.getGraphics();
-    if (particleGraphics.parent === this.container) {
-      this.container.addChildAt(
-        this.ragdollGraphics,
-        this.container.getChildIndex(particleGraphics)
-      );
+    const view = new Container();
+    if (this.ragdollGore) {
+      view.addChild(this.ragdollGore.buildView());
+    }
+    if (this.ragdoll) {
+      view.addChild(this.ragdoll.buildView());
+    }
+    this.ragdollView = view;
+    const particleLayer = this.particles.getGraphics();
+    if (particleLayer.parent === this.container) {
+      this.container.addChildAt(view, this.container.getChildIndex(particleLayer));
     } else {
-      this.container.addChild(this.ragdollGraphics);
+      this.container.addChild(view);
     }
     this.isInRagdollDeath = true;
-    this.ragdollAlpha = 1;
     this.settleDelay = -1;
 
     this.beginDeath();
@@ -517,6 +594,11 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     const ragdoll = new RagdollSkeleton(config);
     this.ragdoll = ragdoll;
     ragdoll.initializeFromPose(0, 0, 0);
+    // Fall from the pose the zombie was actually in (mid-stride, hunched or crawling), facing the
+    // way it walked, instead of snapping to a default stance first
+    if (this.isInitialized) {
+      ragdoll.matchPose(this.animator.getCurrentFrame().joints, this.facing);
+    }
     ragdoll.applyImpulses(calculateDeathImpulses(killer, angle, this.zombieTypeName));
 
     // Detach bones for extreme deaths + any limbs already lost while alive
@@ -639,10 +721,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     this.captureRestingCorpse();
     this.isInRagdollDeath = false;
     this.settleDelay = -1;
-    if (this.ragdollGraphics && !this.ragdollGraphics.destroyed) {
-      this.ragdollGraphics.destroy();
-    }
-    this.ragdollGraphics = null;
+    this.destroyRagdollView();
     this.ragdoll = null;
     this.resolveDeath();
   }
@@ -678,18 +757,11 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     this.restingCorpse = g;
   }
 
-  private drawRagdollFrame(g: Graphics, deltaTime: number): void {
-    if (!this.ragdoll) {
-      return;
+  private destroyRagdollView(): void {
+    if (this.ragdollView && !this.ragdollView.destroyed) {
+      this.ragdollView.destroy({ children: true });
     }
-    this.ragdollGore?.update(
-      deltaTime,
-      this.ragdoll.getCenterOfMass().x,
-      this.ragdollGroundY,
-      this.ragdoll.isSettled()
-    );
-    this.ragdollGore?.draw(g, this.ragdollAlpha);
-    this.ragdoll.render(g, this.ragdollAlpha);
+    this.ragdollView = null;
   }
 
   /** Renderers with their own death effect (dissolve, flicker) opt out of leaving a ragdoll corpse. */
@@ -743,6 +815,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     this.applyLimbVisibility(this.currentLimbs);
     this.animator.reset();
     this.facingSet = false;
+    this.turnT = 1;
     this.woundSeed = Math.floor(Math.random() * 0x7fffffff);
     if (this.isInitialized && this.woundsPart && !this.woundsPart.destroyed) {
       this.woundsPart.clear();
@@ -752,11 +825,7 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     this.isInRagdollDeath = false;
     this.ragdoll = null;
     this.ragdollGore = null;
-    this.ragdollAlpha = 1;
-    if (this.ragdollGraphics && !this.ragdollGraphics.destroyed) {
-      this.ragdollGraphics.destroy();
-    }
-    this.ragdollGraphics = null;
+    this.destroyRagdollView();
     if (this.restingCorpse && !this.restingCorpse.destroyed) {
       this.restingCorpse.destroy();
     }
@@ -766,12 +835,10 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
   destroy(): void {
     this.timedDeath = null;
     this.resolveDeath();
+    this.clearFlash();
     this.container.destroy({ children: true });
     this.particles.destroy();
-
-    if (this.ragdollGraphics && !this.ragdollGraphics.destroyed) {
-      this.ragdollGraphics.destroy();
-    }
+    this.ragdollView = null;
   }
 
   getGraphics(): Container {
@@ -911,7 +978,11 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
     if (this.container.destroyed) {
       return;
     }
-    const tint = composeZombieTint(this.bodyTint, this.statusTint, this.lightCast);
+    const tint = composeZombieTint(
+      this.bodyTint,
+      multiplyTint(this.statusTint, this.flashTint),
+      this.lightCast
+    );
     // Only touch the display object when the value changes (this runs every frame)
     if (tint !== this.appliedTint) {
       this.container.tint = tint;
@@ -933,6 +1004,27 @@ export abstract class BaseZombieRenderer implements IZombieRenderer {
       this.setTint(0xffffff);
     }
   }
+}
+
+/** How long a zombie takes to turn round (ms of game time). */
+const TURN_MS = 160;
+
+/** Most zombies flashing with the colour-matrix filter at once (each is an offscreen GPU pass). */
+export const MAX_FILTER_FLASHES = 16;
+let activeFilterFlashes = 0;
+
+/** Zombies currently flashing with the filter (for tests). */
+export function getActiveFilterFlashCount(): number {
+  return activeFilterFlashes;
+}
+
+/**
+ * Tint used for a flash once the filter budget is spent. Tint can only darken, so the flash
+ * colour is lifted halfway to white: it still reads as a coloured hit without blacking the body out.
+ */
+export function tintFlashColor(color: number): number {
+  const lift = (c: number) => Math.round(c + (255 - c) * 0.5);
+  return (lift((color >> 16) & 255) << 16) | (lift((color >> 8) & 255) << 8) | lift(color & 255);
 }
 
 /** Horizontal heading needed to turn around; below it the current facing is kept. */
