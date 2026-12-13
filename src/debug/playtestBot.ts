@@ -121,6 +121,8 @@ export class PlaytestBot {
   private done = false;
   private deltaCaps = 0;
   private readonly smart: boolean;
+  /** What the good-player builder last decided, shown in the report. */
+  private lastPlan = '';
 
   constructor(ctx: PlaytestBotContext) {
     this.ctx = ctx;
@@ -230,7 +232,7 @@ export class PlaytestBot {
     const fs = this.frameStats();
     const lines = [
       `BOT ${this.done ? 'DONE' : 'RUNNING'} (${this.smart ? 'good-player' : 'simple'} builder) | ${this.status}`,
-      `NOW ${this.where()} money=${gm.getMoney()} lives=${gm.getLives()} towers=${gm.getTowerPlacementManager().getPlacedTowers().length} zombies=${gm.getZombieManager().getZombies().length} frame avg=${fs.avg}ms p95=${fs.p95}ms worst=${fs.worst}ms actions=${this.actionCount}`,
+      `NOW ${this.where()} money=${gm.getMoney()} lives=${gm.getLives()} towers=${gm.getTowerPlacementManager().getPlacedTowers().length} zombies=${gm.getZombieManager().getZombies().length} frame avg=${fs.avg}ms p95=${fs.p95}ms worst=${fs.worst}ms actions=${this.actionCount}${this.lastPlan ? ` plan=${this.lastPlan}` : ''}`,
       'RESULTS:',
       ...this.results.map(
         r =>
@@ -978,13 +980,20 @@ export class PlaytestBot {
     const ranked = this.smartOptions(maxTowers);
     const best = ranked[0];
     if (!best) {
+      this.lastPlan = 'no moves';
       return null;
     }
-    if (best.cost <= money) {
-      return best;
-    }
     const bar = (best.value / best.cost) * 0.6;
-    return ranked.find(o => o.cost <= money && o.value / o.cost >= bar) ?? null;
+    const choice =
+      best.cost <= money
+        ? best
+        : (ranked.find(o => o.cost <= money && o.value / o.cost >= bar) ?? null);
+    const name = (o: SmartOption) =>
+      o.kind === 'build'
+        ? `build ${o.type}`
+        : `upgrade ${o.tower.getType()} L${o.tower.getUpgradeLevel()}`;
+    this.lastPlan = `${choice ? name(choice) : 'save'} (best ${name(best)} $${best.cost}, ${ranked.length} moves)`;
+    return choice;
   }
 
   /** Makes one build or upgrade; a click that does nothing puts that move aside for a while. */
