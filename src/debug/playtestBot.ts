@@ -798,6 +798,8 @@ export class PlaytestBot {
 
   /** Build spots that pass the game's own placement rule, cached per level. */
   private smartSpotCache = new Map<string, Point[]>();
+  /** Moves that just failed (a click that did nothing), skipped for a while so the bot doesn't stall. */
+  private skipUntil = new Map<Tower | string, number>();
   private coverageCache = new Map<string, number>();
 
   private smartSpots(): Point[] {
@@ -845,7 +847,10 @@ export class PlaytestBot {
     const towers = this.towers();
     let best: { p: Point; c: number } | null = null;
     for (const p of this.smartSpots()) {
-      if (towers.some(t => Math.hypot(t.x - p.x, t.y - p.y) < 62)) {
+      if (
+        towers.some(t => Math.hypot(t.x - p.x, t.y - p.y) < 62) ||
+        this.skipping(`${p.x},${p.y}`)
+      ) {
         continue;
       }
       const d = this.worldToDesign(p.x, p.y);
@@ -913,7 +918,7 @@ export class PlaytestBot {
   private smartOptions(maxTowers: number): SmartOption[] {
     const towers = this.towers();
     const options = towers.length < maxTowers ? this.buildOptions(towers) : [];
-    for (const t of towers) {
+    for (const t of towers.filter(tw => !this.skipping(tw))) {
       const option = this.upgradeOption(t);
       if (option) {
         options.push(option);
@@ -930,12 +935,31 @@ export class PlaytestBot {
     const economy = gm.getEconomyState();
     const hurt = this.towers()
       .filter(t => t.isWrecked() || t.getHealthPercentage() < 0.6)
+      .filter(t => !this.skipping(t))
       .sort((a, b) => a.getHealthPercentage() - b.getHealthPercentage())
       .find(t => economy.getRepairCost(t) <= gm.getMoney());
     if (!hurt) {
       return 'none';
     }
-    return (await this.repairOne(hurt)) ? 'repaired' : 'failed';
+    if (await this.repairOne(hurt)) {
+      return 'repaired';
+    }
+    this.skip(
+      hurt,
+      `could not repair ${hurt.getType()} at ${Math.round(hurt.x)},${Math.round(hurt.y)}`
+    );
+    return 'failed';
+  }
+
+  private skipping(key: Tower | string): boolean {
+    return (this.skipUntil.get(key) ?? 0) > performance.now();
+  }
+
+  /** Leave a move alone for 20 s after it failed, and note why (once per kind of failure). */
+  private skip(key: Tower | string, why: string): void {
+    this.skipUntil.set(key, performance.now() + 20000);
+    this.note(why.replace(/ at -?\d+,-?\d+/, ''), true);
+    this.note(`${why} (${this.where()})`);
   }
 
   /** The best affordable move, or null to save up for the best one. */
@@ -953,6 +977,23 @@ export class PlaytestBot {
     return ranked.find(o => o.cost <= money && o.value / o.cost >= bar) ?? null;
   }
 
+  /** Makes one build or upgrade; a click that does nothing puts that move aside for a while. */
+  private async smartMove(choice: SmartOption): Promise<void> {
+    if (choice.kind === 'build') {
+      const { type, spot } = choice;
+      if (!(await this.buildTower({ type, spot }))) {
+        this.skip(`${spot.x},${spot.y}`, `could not build ${type} at ${spot.x},${spot.y}`);
+      }
+      return;
+    }
+    const t = choice.tower;
+    const from = `${t.getType()} L${t.getUpgradeLevel()}`;
+    if (!(await this.upgradeOne(t, choice.path))) {
+      const to = choice.path ? ` to ${choice.path}` : '';
+      this.skip(t, `could not upgrade ${from}${to} at ${Math.round(t.x)},${Math.round(t.y)}`);
+    }
+  }
+
   /** Spends like the balance sim's strong player: repair first, then the best value per dollar. */
   private async smartSpend(maxTowers: number): Promise<void> {
     for (let i = 0; i < 4 && this.inPlay(); i++) {
@@ -960,17 +1001,11 @@ export class PlaytestBot {
       if (repair === 'repaired') {
         continue;
       }
-      const choice = repair === 'none' ? this.smartChoice(maxTowers) : null;
+      const choice = this.smartChoice(maxTowers);
       if (!choice) {
         break;
       }
-      const ok =
-        choice.kind === 'build'
-          ? await this.buildTower({ type: choice.type, spot: choice.spot })
-          : await this.upgradeOne(choice.tower, choice.path);
-      if (!ok) {
-        break;
-      }
+      await this.smartMove(choice);
     }
     await this.deselect();
   }
