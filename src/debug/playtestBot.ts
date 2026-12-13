@@ -39,6 +39,7 @@ interface LevelResult {
   p95FrameMs: number;
   worstFrameMs: number;
   seconds: number;
+  repairs: number;
   note: string;
 }
 
@@ -84,6 +85,7 @@ export class PlaytestBot {
   private readonly ctx: PlaytestBotContext;
   private readonly params: URLSearchParams;
   private lastSeen = { wave: 0, lives: 0, towers: 0 };
+  private repairs = 0;
   private readonly results: LevelResult[] = [];
   private readonly errors: string[] = [];
   private readonly warnings: string[] = [];
@@ -213,7 +215,7 @@ export class PlaytestBot {
       'RESULTS:',
       ...this.results.map(
         r =>
-          `  ${r.id} ${r.name}: ${r.outcome} wave ${r.wave}/${r.totalWaves ?? '∞'} lives=${r.livesLeft} towers=${r.towers} maxZombies=${r.maxZombies} frame avg=${r.avgFrameMs} p95=${r.p95FrameMs} worst=${r.worstFrameMs} time=${r.seconds}s ${r.note}`
+          `  ${r.id} ${r.name}: ${r.outcome} wave ${r.wave}/${r.totalWaves ?? '∞'} lives=${r.livesLeft} towers=${r.towers} maxZombies=${r.maxZombies} repairs=${r.repairs} frame avg=${r.avgFrameMs} p95=${r.p95FrameMs} worst=${r.worstFrameMs} time=${r.seconds}s ${r.note}`
       ),
       `ERRORS (${this.errors.length}):`,
       ...this.errors.map(e => `  ${e}`),
@@ -233,7 +235,15 @@ export class PlaytestBot {
     this.reportEl.textContent = this.reportText();
   }
 
-  private note(msg: string): void {
+  private notedOnce = new Set<string>();
+
+  private note(msg: string, once = false): void {
+    if (once) {
+      if (this.notedOnce.has(msg)) {
+        return;
+      }
+      this.notedOnce.add(msg);
+    }
     if (this.notes.length < 80) {
       this.notes.push(`[${this.where()}] ${msg}`);
     }
@@ -649,7 +659,18 @@ export class PlaytestBot {
     if (!pm.getSelectedTower()) {
       return;
     }
-    // A click on the map away from towers clears the selection (Escape would pause instead)
+    // Escape clears the selection (it only pauses when nothing is selected)
+    const pausedBefore = this.ctx.timeControlManager.getState().isPaused;
+    await this.key('Escape', 'Escape');
+    if (!pausedBefore && this.ctx.timeControlManager.getState().isPaused) {
+      this.note('BUG: Escape paused the game while a tower was selected');
+      await this.key('p', 'KeyP');
+    }
+    if (!pm.getSelectedTower()) {
+      this.note('Escape deselect ok', true);
+      return;
+    }
+    this.note('Escape did not clear the tower selection');
     const seg = this.ctx.gameManager.getMapManager().getPathSegments()[0];
     if (seg) {
       const g = this.worldToGlobal((seg.a.x + seg.b.x) / 2, (seg.a.y + seg.b.y) / 2);
@@ -676,7 +697,12 @@ export class PlaytestBot {
     const moneyBefore = gm.getMoney();
     const clicked = await this.clickButton(/^REPAIR/);
     if (clicked && gm.getMoney() < moneyBefore) {
-      this.note(`repaired ${hurt.getType()} (${hurt.isWrecked() ? 'still wrecked!' : 'ok'})`);
+      this.repairs++;
+      if (hurt.isWrecked()) {
+        this.note(`repaired ${hurt.getType()} but it is still wrecked`);
+      } else {
+        this.note('repair ok', true);
+      }
       return true;
     }
     return false;
@@ -863,6 +889,7 @@ export class PlaytestBot {
     let outcome: LevelResult['outcome'];
     let note = '';
     this.placementFailures = 0;
+    this.repairs = 0;
 
     if (!(await this.startLevel(levelId, name))) {
       this.results.push(
@@ -1006,6 +1033,7 @@ export class PlaytestBot {
       p95FrameMs: fs.p95,
       worstFrameMs: fs.worst,
       seconds: Math.round((performance.now() - started) / 1000),
+      repairs: this.repairs,
       note,
     };
   }
