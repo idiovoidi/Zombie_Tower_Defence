@@ -77,7 +77,44 @@ const STATES = GameConfig.GAME_STATES;
 const PLAY_W = 1024;
 const MAP_VIEW_H = GameConfig.SCREEN_HEIGHT - GameConfig.UI_BOTTOM_BAR_HEIGHT;
 
-const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+interface Sleeper {
+  end: number;
+  resolve: () => void;
+  done: boolean;
+}
+let sleepers: Sleeper[] = [];
+
+const wake = (s: Sleeper): void => {
+  if (!s.done) {
+    s.done = true;
+    s.resolve();
+  }
+};
+
+/**
+ * Waits ms. The game ticker also wakes sleepers, because a busy or background tab can hold
+ * plain timers back for a long time while frames keep coming, which stalled the bot.
+ */
+const sleep = (ms: number): Promise<void> =>
+  new Promise(resolve => {
+    const s: Sleeper = { end: performance.now() + ms, resolve, done: false };
+    sleepers.push(s);
+    setTimeout(() => wake(s), ms);
+  });
+
+/** Called every frame: wakes sleepers whose time is up. */
+const wakeSleepers = (): void => {
+  if (sleepers.length === 0) {
+    return;
+  }
+  const now = performance.now();
+  sleepers = sleepers.filter(s => {
+    if (!s.done && now >= s.end) {
+      wake(s);
+    }
+    return !s.done;
+  });
+};
 
 type TextLike = Container & { text: string };
 const isText = (obj: Container): obj is TextLike =>
@@ -137,6 +174,7 @@ export class PlaytestBot {
     this.ctx = ctx;
     this.params = new URLSearchParams(window.location.search);
     this.smart = this.params.get('botplay') !== 'simple';
+    ctx.app.ticker.add(wakeSleepers);
     this.reportEl = document.createElement('div');
     this.reportEl.id = 'ztd-bot-report';
     this.reportEl.setAttribute('role', 'log');
