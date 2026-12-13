@@ -28,6 +28,7 @@ import { type EventBus, GameEvents } from '../utils/EventBus';
 import { PlayerPrefs } from '../utils/PlayerPrefs';
 import type { TowerRangeVisualizer } from '../utils/TowerRangeVisualizer';
 import { GameObject } from './GameObject';
+import { nextLastShotTime } from './shotTiming';
 import type { ITower } from './Tower.interface';
 
 /** Which zombie in range a tower aims at: nearest, furthest along the path, or most health left. */
@@ -84,6 +85,8 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   // Game-time clock (ms) advanced by scaled deltaTime, so fire rate follows
   // game speed and pause instead of the wall clock.
   private gameClock = 0;
+  /** Length of the last update, so a long frame can fire the shots it covered. */
+  private lastStepMs = 0;
   private upgradeLevel = 1;
   private maxUpgradeLevel = TOWER_MAX_LEVEL;
   private upgradeCost = 100;
@@ -340,6 +343,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   public override update(deltaTime: number): void {
     super.update(deltaTime);
     this.gameClock += deltaTime;
+    this.lastStepMs = deltaTime;
 
     // Update idle animation
     this.updateIdleAnimation(deltaTime);
@@ -495,7 +499,12 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
   // Shoot at a target
   public shoot(): void {
-    this.lastShotTime = this.gameClock;
+    this.lastShotTime = nextLastShotTime(
+      this.lastShotTime,
+      1000 / this.fireRate,
+      this.gameClock,
+      this.lastStepMs
+    );
     this.lastShootTime = this.gameClock; // Track for idle animation
 
     // Reset idle animation state

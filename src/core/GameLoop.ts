@@ -23,6 +23,7 @@ export function startGameLoop(
 ): void {
   let lastTime = performance.now();
   let lastDebugWave = -1;
+  let lastCapWarning = Number.NEGATIVE_INFINITY;
 
   app.ticker.add(() => {
     const currentTime = performance.now();
@@ -31,7 +32,11 @@ export function startGameLoop(
 
     const maxDeltaTime = DevConfig.PERFORMANCE.MAX_DELTA_TIME * 1000;
     if (deltaTime > maxDeltaTime) {
-      console.warn(`⚠️ Delta time capped from ${deltaTime.toFixed(1)}ms to ${maxDeltaTime}ms`);
+      // At most one warning every 5 s: on a slow device this fired every frame
+      if (currentTime - lastCapWarning > 5000) {
+        lastCapWarning = currentTime;
+        console.warn(`⚠️ Delta time capped from ${deltaTime.toFixed(1)}ms to ${maxDeltaTime}ms`);
+      }
       deltaTime = maxDeltaTime;
     }
 

@@ -7,6 +7,9 @@ import { OptimizationValidator } from '../utils/OptimizationValidator';
 import { SpatialGrid } from '../utils/SpatialGrid';
 import type { ProjectileManager } from './ProjectileManager';
 
+/** Upper bound on shots one tower fires in a single update (long frames at high speed). */
+const MAX_SHOTS_PER_UPDATE = 6;
+
 export class TowerCombatManager implements ZombieSpatialQuery {
   private towers: Tower[] = [];
   private zombies: Zombie[] = [];
@@ -167,10 +170,7 @@ export class TowerCombatManager implements ZombieSpatialQuery {
         // Rotate tower to face target
         tower.rotateTowards(target.position.x, target.position.y);
 
-        // Shoot if ready
-        if (tower.canShoot(tower.getGameClock())) {
-          this.shootAtTarget(tower, target);
-        }
+        this.fireVolley(tower, target);
       }
     }
 
@@ -261,6 +261,20 @@ export class TowerCombatManager implements ZombieSpatialQuery {
       projectile.setUpgradeLevel(tower.getUpgradeLevel());
     }
     return projectile;
+  }
+
+  /** Shoots as often as this update allows (a long update can cover several shots). */
+  private fireVolley(tower: Tower, target: Zombie): void {
+    let current: Zombie | null = target;
+    for (let shots = 0; current && shots < MAX_SHOTS_PER_UPDATE; shots++) {
+      if (!tower.canShoot(tower.getGameClock())) {
+        return;
+      }
+      this.shootAtTarget(tower, current);
+      if (current.parent === null || current.getIsDying()) {
+        current = this.findTarget(tower);
+      }
+    }
   }
 
   private shootAtTarget(tower: Tower, target: Zombie): void {
