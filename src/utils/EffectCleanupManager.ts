@@ -38,6 +38,35 @@
 export class EffectCleanupManager {
   private static intervals: Set<NodeJS.Timeout> = new Set();
   private static timeouts: Set<NodeJS.Timeout> = new Set();
+  private static scheduled: { remaining: number; run: () => void }[] = [];
+
+  /**
+   * Run `run` after `ms` of game time. Driven by tick() from the game loop, so short-lived
+   * effects (muzzle flashes, sparks, sludge pools) follow game speed and pause, and still go
+   * away when a busy or background browser holds plain timers back.
+   */
+  public static after(ms: number, run: () => void): void {
+    EffectCleanupManager.scheduled.push({ remaining: ms, run });
+  }
+
+  /** Advance scheduled effects by `dtMs` of game time and run the ones that are due. */
+  public static tick(dtMs: number): void {
+    if (dtMs <= 0 || EffectCleanupManager.scheduled.length === 0) {
+      return;
+    }
+    const due: (() => void)[] = [];
+    EffectCleanupManager.scheduled = EffectCleanupManager.scheduled.filter(s => {
+      s.remaining -= dtMs;
+      if (s.remaining <= 0) {
+        due.push(s.run);
+        return false;
+      }
+      return true;
+    });
+    for (const run of due) {
+      run();
+    }
+  }
 
   /**
    * Register an interval for tracking and cleanup
@@ -122,15 +151,17 @@ export class EffectCleanupManager {
   public static clearAll(): void {
     EffectCleanupManager.clearAllIntervals();
     EffectCleanupManager.clearAllTimeouts();
+    EffectCleanupManager.scheduled = [];
   }
 
   /**
    * Get current counts (for debugging)
    */
-  public static getCounts(): { intervals: number; timeouts: number } {
+  public static getCounts(): { intervals: number; timeouts: number; scheduled: number } {
     return {
       intervals: EffectCleanupManager.intervals.size,
       timeouts: EffectCleanupManager.timeouts.size,
+      scheduled: EffectCleanupManager.scheduled.length,
     };
   }
 

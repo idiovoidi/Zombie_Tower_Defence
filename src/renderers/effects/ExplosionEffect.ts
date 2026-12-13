@@ -115,11 +115,9 @@ export class ExplosionEffect extends Container {
     });
 
     // Schedule automatic cleanup
-    EffectCleanupManager.registerTimeout(
-      setTimeout(() => {
-        this.destroy();
-      }, duration)
-    );
+    EffectCleanupManager.after(duration, () => {
+      this.destroy();
+    });
   }
 
   /**

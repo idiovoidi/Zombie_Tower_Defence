@@ -1,4 +1,5 @@
 import { type Container, Graphics } from 'pixi.js';
+import { EffectCleanupManager } from '@/utils/EffectCleanupManager';
 import { BaseTowerRenderer } from './BaseTowerRenderer';
 
 /**
@@ -42,11 +43,11 @@ export class DefaultTowerRenderer extends BaseTowerRenderer {
     barrel.addChild(flash);
 
     // Remove flash after short delay
-    setTimeout(() => {
+    EffectCleanupManager.after(100, () => {
       if (barrel && !barrel.destroyed) {
         barrel.removeChild(flash);
         flash.destroy();
       }
-    }, 100);
+    });
   }
 }

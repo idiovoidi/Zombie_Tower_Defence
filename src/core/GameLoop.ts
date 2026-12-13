@@ -4,6 +4,7 @@ import { DevConfig } from '../config/devConfig';
 import { GameConfig } from '../config/gameConfig';
 import type { GameManager } from '../managers/GameManager';
 import type { TimeControlManager } from '../managers/TimeControlManager';
+import { EffectCleanupManager } from '../utils/EffectCleanupManager';
 import type { UIContext } from './UISetup';
 
 type PixelArtRenderer = InstanceType<typeof import('../utils/PixelArtRenderer').PixelArtRenderer>;
@@ -58,6 +59,8 @@ export function startGameLoop(
     const uiState = ui.uiManager.getCurrentState();
     if (scaledDeltaTime > 0 && uiState !== GameConfig.GAME_STATES.MAP_EDITOR) {
       gameManager.update(scaledDeltaTime);
+      // Short-lived effects (flashes, sparks, sludge pools) end on game time
+      EffectCleanupManager.tick(scaledDeltaTime);
     }
 
     ui.moneyAnimation.update(deltaTime);

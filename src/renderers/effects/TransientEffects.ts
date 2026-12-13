@@ -38,16 +38,13 @@ export class TransientEffects {
     });
 
     // Remove lightning after short duration (tracked to prevent memory leaks)
-    const timeout = EffectCleanupManager.registerTimeout(
-      setTimeout(() => {
-        EffectCleanupManager.clearTimeout(timeout);
-        ResourceCleanupManager.unregisterPersistentEffect(lightningGraphics);
-        if (lightningGraphics.parent) {
-          lightningGraphics.parent.removeChild(lightningGraphics);
-        }
-        lightningGraphics.destroy({ children: true });
-      }, 150)
-    );
+    EffectCleanupManager.after(150, () => {
+      ResourceCleanupManager.unregisterPersistentEffect(lightningGraphics);
+      if (lightningGraphics.parent) {
+        lightningGraphics.parent.removeChild(lightningGraphics);
+      }
+      lightningGraphics.destroy({ children: true });
+    });
   }
 
   /**
@@ -225,16 +222,13 @@ export class TransientEffects {
       duration: 120,
     });
 
-    const timeout = EffectCleanupManager.registerTimeout(
-      setTimeout(() => {
-        EffectCleanupManager.clearTimeout(timeout);
-        ResourceCleanupManager.unregisterPersistentEffect(flameGraphics);
-        if (flameGraphics.parent) {
-          flameGraphics.parent.removeChild(flameGraphics);
-        }
-        flameGraphics.destroy({ children: true });
-      }, 120)
-    );
+    EffectCleanupManager.after(120, () => {
+      ResourceCleanupManager.unregisterPersistentEffect(flameGraphics);
+      if (flameGraphics.parent) {
+        flameGraphics.parent.removeChild(flameGraphics);
+      }
+      flameGraphics.destroy({ children: true });
+    });
   }
 
   /**
@@ -304,15 +298,13 @@ export class TransientEffects {
     zombie.flash(0x66ffff, isPrimary ? 300 : 200);
 
     const duration = isPrimary ? 250 : 180;
-    EffectCleanupManager.registerTimeout(
-      setTimeout(() => {
-        ResourceCleanupManager.unregisterPersistentEffect(particleContainer);
-        if (particleContainer.parent) {
-          particleContainer.parent.removeChild(particleContainer);
-        }
-        particleContainer.destroy();
-      }, duration)
-    );
+    EffectCleanupManager.after(duration, () => {
+      ResourceCleanupManager.unregisterPersistentEffect(particleContainer);
+      if (particleContainer.parent) {
+        particleContainer.parent.removeChild(particleContainer);
+      }
+      particleContainer.destroy();
+    });
   }
 
   /**
@@ -328,17 +320,14 @@ export class TransientEffects {
       duration: 100,
     });
 
-    const timeout = EffectCleanupManager.registerTimeout(
-      setTimeout(() => {
-        EffectCleanupManager.clearTimeout(timeout);
-        ResourceCleanupManager.unregisterPersistentEffect(damageFlash);
-        if (damageFlash && !damageFlash.destroyed) {
-          if (damageFlash.parent) {
-            damageFlash.parent.removeChild(damageFlash);
-          }
-          damageFlash.destroy({ children: true });
+    EffectCleanupManager.after(100, () => {
+      ResourceCleanupManager.unregisterPersistentEffect(damageFlash);
+      if (damageFlash && !damageFlash.destroyed) {
+        if (damageFlash.parent) {
+          damageFlash.parent.removeChild(damageFlash);
         }
-      }, 100)
-    );
+        damageFlash.destroy({ children: true });
+      }
+    });
   }
 }

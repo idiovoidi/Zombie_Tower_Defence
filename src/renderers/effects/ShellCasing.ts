@@ -1,4 +1,5 @@
 import { Graphics } from 'pixi.js';
+import { EffectCleanupManager } from '@/utils/EffectCleanupManager';
 
 /**
  * Shell Casing Effect
@@ -83,12 +84,12 @@ export class ShellCasing extends Graphics {
     this.addChild(highlight);
 
     // Remove highlight after brief moment (no need to track - parent will be destroyed)
-    setTimeout(() => {
+    EffectCleanupManager.after(100, () => {
       if (!this.destroyed && highlight.parent) {
         this.removeChild(highlight);
         highlight.destroy();
       }
-    }, 100);
+    });
   }
 
   /**

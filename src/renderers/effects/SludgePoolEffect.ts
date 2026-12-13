@@ -208,11 +208,9 @@ export class SludgePoolEffect extends Container {
     (this as unknown as Record<string, unknown>)['_poolData'] = this.poolData;
 
     // Schedule automatic cleanup
-    EffectCleanupManager.registerTimeout(
-      setTimeout(() => {
-        this.destroy();
-      }, this.poolDuration)
-    );
+    EffectCleanupManager.after(this.poolDuration, () => {
+      this.destroy();
+    });
   }
 
   /** False once the pool has expired and been destroyed. */
