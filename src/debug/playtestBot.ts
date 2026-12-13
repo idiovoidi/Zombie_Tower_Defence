@@ -745,7 +745,7 @@ export class PlaytestBot {
     const gm = this.ctx.gameManager;
     const candidates = this.towers()
       .filter(t => t.getUpgradeLevel() < t.getMaxUpgradeLevel() && !t.isWrecked())
-      .filter(t => t.getUpgradeCost() <= gm.getMoney())
+      .filter(t => gm.getEconomyState().getUpgradeCost(t) <= gm.getMoney())
       .sort((a, b) => a.getUpgradeLevel() - b.getUpgradeLevel());
     const tower = target ?? candidates[0];
     if (!tower) {
@@ -919,7 +919,7 @@ export class PlaytestBot {
       kind: 'upgrade',
       tower: t,
       path: choosing ? next?.name : undefined,
-      cost: t.getUpgradeCost(),
+      cost: this.ctx.gameManager.getEconomyState().getUpgradeCost(t),
       value: t.getType() === GameConfig.TOWER_TYPES.SLUDGE ? gain + 5 : gain,
     };
   }
