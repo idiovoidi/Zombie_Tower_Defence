@@ -6,6 +6,8 @@
  *   botlevels=level1,level2   only these levels (default: every campaign level, in order)
  *   botwaves=15               stop a level after this many waves (default: endless levels only)
  *   botspeed=4                game speed key to hold (1-4, default 4 = fastest)
+ *   botplay=simple            the old builder (cycles tower types); default is the good-player
+ *                             builder, which buys by damage per dollar like the balance sim
  *
  * The report is written to a visually hidden <div id="ztd-bot-report"> (read it from the
  * accessibility tree or `window.ztdBot.report()`). Screenshots of interesting moments are kept
@@ -13,11 +15,21 @@
  */
 import type { Application, Container } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
-import { getSpecialties } from '../config/towerSpecialties';
+import { calculateTowerRange } from '../config/towerConstants';
+import { getSpecialties, SPECIALTY_LEVEL } from '../config/towerSpecialties';
 import type { UIContext } from '../core/UISetup';
 import type { GameManager } from '../managers/GameManager';
 import type { TimeControlManager } from '../managers/TimeControlManager';
 import type { Tower } from '../objects/Tower';
+import {
+  distToSegment,
+  effectiveDps,
+  type Point,
+  pathCoverage,
+  pickSpecialty,
+  statsAt,
+  type WeightedSegment,
+} from './buildValue';
 
 export interface PlaytestBotContext {
   app: Application;
@@ -47,6 +59,10 @@ interface Snap {
   label: string;
   dataUrl: string;
 }
+
+type SmartOption =
+  | { kind: 'build'; type: string; spot: Point; cost: number; value: number }
+  | { kind: 'upgrade'; tower: Tower; path: string | undefined; cost: number; value: number };
 
 const STATES = GameConfig.GAME_STATES;
 const PLAY_W = 1024;
@@ -85,6 +101,7 @@ export class PlaytestBot {
   private readonly ctx: PlaytestBotContext;
   private readonly params: URLSearchParams;
   private lastSeen = { wave: 0, lives: 0, towers: 0 };
+  private lastMix = '';
   private repairs = 0;
   private readonly results: LevelResult[] = [];
   private readonly errors: string[] = [];
@@ -103,10 +120,12 @@ export class PlaytestBot {
   private towerTypeCycle = 0;
   private done = false;
   private deltaCaps = 0;
+  private readonly smart: boolean;
 
   constructor(ctx: PlaytestBotContext) {
     this.ctx = ctx;
     this.params = new URLSearchParams(window.location.search);
+    this.smart = this.params.get('botplay') !== 'simple';
     this.reportEl = document.createElement('div');
     this.reportEl.id = 'ztd-bot-report';
     this.reportEl.setAttribute('role', 'log');
@@ -210,7 +229,7 @@ export class PlaytestBot {
     const gm = this.ctx.gameManager;
     const fs = this.frameStats();
     const lines = [
-      `BOT ${this.done ? 'DONE' : 'RUNNING'} | ${this.status}`,
+      `BOT ${this.done ? 'DONE' : 'RUNNING'} (${this.smart ? 'good-player' : 'simple'} builder) | ${this.status}`,
       `NOW ${this.where()} money=${gm.getMoney()} lives=${gm.getLives()} towers=${gm.getTowerPlacementManager().getPlacedTowers().length} zombies=${gm.getZombieManager().getZombies().length} frame avg=${fs.avg}ms p95=${fs.p95}ms worst=${fs.worst}ms actions=${this.actionCount}`,
       'RESULTS:',
       ...this.results.map(
@@ -568,9 +587,9 @@ export class PlaytestBot {
     return null;
   }
 
-  private async buildTower(): Promise<boolean> {
-    const type = this.chooseTowerType();
-    const spot = this.nextFreeSpot();
+  private async buildTower(forced?: { type: string; spot: Point }): Promise<boolean> {
+    const type = forced?.type ?? this.chooseTowerType();
+    const spot = forced?.spot ?? this.nextFreeSpot();
     if (!type || !spot) {
       return false;
     }
@@ -619,10 +638,11 @@ export class PlaytestBot {
       );
     }
     // Drop the spot so we don't retry it
-    const spots = this.candidateSpots();
-    const idx = spots.findIndex(s => s.x === spot.x && s.y === spot.y);
-    if (idx >= 0) {
-      spots.splice(idx, 1);
+    for (const spots of [this.candidateSpots(), this.smartSpots()]) {
+      const idx = spots.findIndex(s => s.x === spot.x && s.y === spot.y);
+      if (idx >= 0) {
+        spots.splice(idx, 1);
+      }
     }
     await this.cancelPlacement();
     if (this.placementFailures === 5) {
@@ -681,9 +701,9 @@ export class PlaytestBot {
     }
   }
 
-  private async repairOne(): Promise<boolean> {
+  private async repairOne(target?: Tower): Promise<boolean> {
     const gm = this.ctx.gameManager;
-    const hurt = this.towers().find(t => t.isWrecked() || t.getHealthPercentage() < 0.5);
+    const hurt = target ?? this.towers().find(t => t.isWrecked() || t.getHealthPercentage() < 0.5);
     if (!hurt) {
       return false;
     }
@@ -708,13 +728,13 @@ export class PlaytestBot {
     return false;
   }
 
-  private async upgradeOne(): Promise<boolean> {
+  private async upgradeOne(target?: Tower, pathName?: string): Promise<boolean> {
     const gm = this.ctx.gameManager;
     const candidates = this.towers()
       .filter(t => t.getUpgradeLevel() < t.getMaxUpgradeLevel() && !t.isWrecked())
       .filter(t => t.getUpgradeCost() <= gm.getMoney())
       .sort((a, b) => a.getUpgradeLevel() - b.getUpgradeLevel());
-    const tower = candidates[0];
+    const tower = target ?? candidates[0];
     if (!tower) {
       return false;
     }
@@ -727,7 +747,7 @@ export class PlaytestBot {
       const paths = getSpecialties(tower.getType());
       await this.snap('upgrade path choice');
       if (paths) {
-        const pick = paths[this.actionCount % 2];
+        const pick = paths.find(p => p.name === pathName) ?? paths[this.actionCount % 2];
         const ok = await this.clickButton(
           new RegExp(`^${pick.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i')
         );
@@ -748,6 +768,10 @@ export class PlaytestBot {
   }
 
   private async spend(maxTowers: number): Promise<void> {
+    if (this.smart) {
+      await this.smartSpend(30);
+      return;
+    }
     for (let i = 0; i < 4 && this.inPlay(); i++) {
       if (await this.repairOne()) {
         continue;
@@ -761,6 +785,160 @@ export class PlaytestBot {
         continue;
       }
       if (!wantMore || this.placementFailures > 0) {
+        break;
+      }
+    }
+    await this.deselect();
+  }
+
+  // ------------------------------------------------------- good-player builder
+
+  /** Build spots that pass the game's own placement rule, cached per level. */
+  private smartSpotCache = new Map<string, Point[]>();
+  private coverageCache = new Map<string, number>();
+
+  private smartSpots(): Point[] {
+    const gm = this.ctx.gameManager;
+    const levelId = gm.getCurrentLevel()?.id ?? 'none';
+    const cached = this.smartSpotCache.get(levelId);
+    if (cached) {
+      return cached;
+    }
+    const mapManager = gm.getMapManager();
+    const segments = mapManager.getPathSegments();
+    const map = mapManager.getCurrentMap();
+    const w = map?.width ?? 1024;
+    const h = map?.height ?? 768;
+    const spots: Point[] = [];
+    for (let x = 60; x <= w - 60; x += 20) {
+      for (let y = 60; y <= h - 60; y += 20) {
+        const p = { x, y };
+        if (segments.every(seg => distToSegment(p, seg.a, seg.b) >= 54)) {
+          spots.push(p);
+        }
+      }
+    }
+    this.smartSpotCache.set(levelId, spots);
+    this.coverageCache.clear();
+    return spots;
+  }
+
+  private coverage(p: Point, range: number): number {
+    const key = `${p.x},${p.y},${Math.round(range)}`;
+    let v = this.coverageCache.get(key);
+    if (v === undefined) {
+      const segments: WeightedSegment[] = this.ctx.gameManager
+        .getMapManager()
+        .getPathSegments()
+        .map(seg => ({ a: seg.a, b: seg.b, weight: 1 }));
+      v = pathCoverage(segments, p, range);
+      this.coverageCache.set(key, v);
+    }
+    return v;
+  }
+
+  /** Best free spot for a new tower of this range, judged by path covered. */
+  private bestSpot(range: number): { p: Point; c: number } | null {
+    const towers = this.towers();
+    let best: { p: Point; c: number } | null = null;
+    for (const p of this.smartSpots()) {
+      if (towers.some(t => Math.hypot(t.x - p.x, t.y - p.y) < 62)) {
+        continue;
+      }
+      const d = this.worldToDesign(p.x, p.y);
+      if (d.x < 20 || d.x > PLAY_W - 20 || d.y < 20 || d.y > MAP_VIEW_H - 20) {
+        continue;
+      }
+      const c = this.coverage(p, range);
+      if (!best || c > best.c) {
+        best = { p, c };
+      }
+    }
+    return best;
+  }
+
+  /** Every build and upgrade worth considering, valued by extra damage per pass. */
+  private smartOptions(maxTowers: number): SmartOption[] {
+    const gm = this.ctx.gameManager;
+    const tm = gm.getTowerManager();
+    const towers = this.towers();
+    const count = (type: string) => towers.filter(t => t.getType() === type).length;
+    const dps = (t: Tower) => effectiveDps(t.getType(), t.getUpgradeLevel(), t.getSpecialty());
+    const options: SmartOption[] = [];
+    if (towers.length < maxTowers) {
+      for (const type of tm.getTowerTypes()) {
+        const spot = this.bestSpot(calculateTowerRange(type, 1));
+        if (!spot) {
+          continue;
+        }
+        let value = effectiveDps(type, 1, null) * spot.c * (1 / (1 + 0.25 * count(type)));
+        if (type === GameConfig.TOWER_TYPES.SLUDGE) {
+          const near = towers
+            .filter(t => Math.hypot(t.x - spot.p.x, t.y - spot.p.y) < t.getRange())
+            .reduce((sum, t) => sum + dps(t), 0);
+          value = count(type) >= Math.floor(towers.length / 6) ? 0 : near * spot.c * 0.12;
+        }
+        options.push({ kind: 'build', type, spot: spot.p, cost: tm.getTowerCost(type), value });
+      }
+    }
+    for (const t of towers) {
+      const level = t.getUpgradeLevel();
+      if (level >= t.getMaxUpgradeLevel() || t.isWrecked()) {
+        continue;
+      }
+      const p = { x: t.x, y: t.y };
+      const next = level + 1 === SPECIALTY_LEVEL ? pickSpecialty(t.getType()) : t.getSpecialty();
+      const gain =
+        effectiveDps(t.getType(), level + 1, next) *
+          this.coverage(p, statsAt(t.getType(), level + 1, next).range) -
+        dps(t) * this.coverage(p, t.getRange());
+      const value = t.getType() === GameConfig.TOWER_TYPES.SLUDGE ? gain + 5 : gain;
+      options.push({
+        kind: 'upgrade',
+        tower: t,
+        path: level + 1 === SPECIALTY_LEVEL ? next?.name : undefined,
+        cost: t.getUpgradeCost(),
+        value,
+      });
+    }
+    return options.filter(o => o.value > 0 && o.cost > 0);
+  }
+
+  /** Spends like the balance sim's strong player: repair first, then the best value per dollar. */
+  private async smartSpend(maxTowers: number): Promise<void> {
+    const gm = this.ctx.gameManager;
+    const economy = gm.getEconomyState();
+    for (let i = 0; i < 4 && this.inPlay(); i++) {
+      const money = gm.getMoney();
+      const hurt = this.towers()
+        .filter(t => t.isWrecked() || t.getHealthPercentage() < 0.6)
+        .sort((a, b) => a.getHealthPercentage() - b.getHealthPercentage())
+        .find(t => economy.getRepairCost(t) <= money);
+      if (hurt) {
+        if (await this.repairOne(hurt)) {
+          continue;
+        }
+        break;
+      }
+      const ranked = this.smartOptions(maxTowers).sort(
+        (a, b) => b.value / b.cost - a.value / a.cost
+      );
+      const best = ranked[0];
+      if (!best) {
+        break;
+      }
+      const choice =
+        best.cost <= money
+          ? best
+          : ranked.find(o => o.cost <= money && o.value / o.cost >= (best.value / best.cost) * 0.6);
+      if (!choice) {
+        break; // save up for the best move
+      }
+      const ok =
+        choice.kind === 'build'
+          ? await this.buildTower({ type: choice.type, spot: choice.spot })
+          : await this.upgradeOne(choice.tower, choice.path);
+      if (!ok) {
         break;
       }
     }
@@ -920,6 +1098,7 @@ export class PlaytestBot {
       if (this.inPlay()) {
         // Victory / game over reset the board, so keep the last in-play numbers for the result
         this.lastSeen = { wave: gm.getWave(), lives: gm.getLives(), towers: this.towers().length };
+        this.lastMix = this.towerMix();
       }
 
       if (s === STATES.VICTORY) {
@@ -1034,8 +1213,23 @@ export class PlaytestBot {
       worstFrameMs: fs.worst,
       seconds: Math.round((performance.now() - started) / 1000),
       repairs: this.repairs,
-      note,
+      note: [note, ended ? this.lastMix : this.towerMix()].filter(Boolean).join(' '),
     };
+  }
+
+  /** Tower count and levels by type, e.g. "mix=MachineGun:3(L2.3) Tesla:2(L4.0)". */
+  private towerMix(): string {
+    const byType = new Map<string, number[]>();
+    for (const t of this.towers()) {
+      const levels = byType.get(t.getType()) ?? [];
+      levels.push(t.getUpgradeLevel());
+      byType.set(t.getType(), levels);
+    }
+    const parts = [...byType].map(
+      ([type, levels]) =>
+        `${type}:${levels.length}(L${(levels.reduce((a, b) => a + b, 0) / levels.length).toFixed(1)})`
+    );
+    return parts.length ? `mix=${parts.join(' ')}` : '';
   }
 
   private async leaveRun(): Promise<void> {

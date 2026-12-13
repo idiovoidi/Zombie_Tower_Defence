@@ -15,23 +15,23 @@ import { TOWER_MAX_LEVEL } from '../../src/config/balanceConstants';
 import { GameConfig } from '../../src/config/gameConfig';
 import {
   calculateGrenadeBlastRadius,
-  calculateTowerDamage,
-  calculateTowerFireRate,
   calculateTowerRange,
   calculateUpgradeCost,
   getTowerStats,
 } from '../../src/config/towerConstants';
-import {
-  applySpecialty,
-  getSpecialties,
-  SPECIALTY_LEVEL,
-  type TowerSpecialty,
-} from '../../src/config/towerSpecialties';
+import { SPECIALTY_LEVEL, type TowerSpecialty } from '../../src/config/towerSpecialties';
 import {
   convertToTowerType,
   convertToZombieType,
   getDamageModifier,
 } from '../../src/config/zombieResistances';
+import {
+  distToSegment,
+  effectiveDps,
+  pathCoverage,
+  pickSpecialty,
+  statsAt,
+} from '../../src/debug/buildValue';
 import { towerRepairCost } from '../../src/managers/EconomyState';
 import type { LevelData } from '../../src/managers/LevelManager';
 import { MapManager } from '../../src/managers/MapManager';
@@ -53,7 +53,7 @@ const MAX_WAVE_MS = 20 * 60 * 1000;
 const PATH_CLEARANCE = 50; // same rule as tower placement
 const TOWER_SPACING = 60;
 const SPOT_STEP = 20;
-const BURN_DAMAGE = 45; // BurnState: 15/s for 3 s
+const BURN_DAMAGE = 45; // BurnState: 15/s for 3 s (combat model; buy values use buildValue)
 const BOSS_MAX_CALLS = 5;
 
 const SPEEDS: Record<string, number> = {
@@ -203,60 +203,10 @@ class SimTower {
   }
 }
 
-function statsAt(type: string, level: number, specialty: TowerSpecialty | null) {
-  return applySpecialty(
-    {
-      damage: calculateTowerDamage(type, level),
-      range: calculateTowerRange(type, level),
-      fireRate: calculateTowerFireRate(type, level),
-    },
-    level >= SPECIALTY_LEVEL ? specialty : null
-  );
-}
-
-/** Rough damage per second, counting splash and chains, used by the player to compare buys. */
-function effectiveDps(type: string, level: number, specialty: TowerSpecialty | null): number {
-  const s = statsAt(type, level, specialty);
-  switch (type) {
-    case 'Tesla': {
-      const jumps = Math.max(1, level + (specialty?.extraChain ?? 0));
-      let mult = 0;
-      for (let j = 0; j < jumps; j++) mult += 0.65 ** j;
-      return s.damage * s.fireRate * (1 + (mult - 1) * 0.6);
-    }
-    case 'Grenade':
-      return s.damage * s.fireRate * 2.2;
-    case 'Shotgun':
-      return s.damage * s.fireRate * 1.2;
-    case 'Flame':
-      return (s.damage + BURN_DAMAGE) * s.fireRate * 1.2;
-    case 'Sludge':
-      return 0;
-    default:
-      return s.damage * s.fireRate;
-  }
-}
-
-/** The stronger of a tower's two upgrade paths, by the same rough damage estimate. */
-function pickSpecialty(type: string): TowerSpecialty | null {
-  const paths = getSpecialties(type);
-  if (!paths) return null;
-  const score = (p: TowerSpecialty) => effectiveDps(type, SPECIALTY_LEVEL, p) * (p.range ?? 1);
-  return score(paths[1]) > score(paths[0]) ? paths[1] : paths[0];
-}
-
 interface Segment {
   a: Point;
   b: Point;
   weight: number; // share of zombies that walk it
-}
-
-function distToSegment(p: Point, a: Point, b: Point): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len2 = dx * dx + dy * dy || 1;
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
 }
 
 export interface SimOptions {
@@ -327,22 +277,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
     }
   }
 
-  /** Weighted length of path inside a circle (sampled every 10 px). */
-  const coverage = (p: Point, range: number): number => {
-    let total = 0;
-    for (const s of segments) {
-      const len = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
-      const n = Math.max(1, Math.round(len / 10));
-      let inside = 0;
-      for (let i = 0; i <= n; i++) {
-        const x = s.a.x + ((s.b.x - s.a.x) * i) / n;
-        const y = s.a.y + ((s.b.y - s.a.y) * i) / n;
-        if ((x - p.x) ** 2 + (y - p.y) ** 2 <= range * range) inside++;
-      }
-      total += (inside / (n + 1)) * len * s.weight;
-    }
-    return total;
-  };
+  const coverage = (p: Point, range: number): number => pathCoverage(segments, p, range);
   const coverageCache = new Map<string, number>();
   const cachedCoverage = (p: Point, range: number): number => {
     const key = `${p.x},${p.y},${range}`;
