@@ -94,8 +94,7 @@ describe('level card text', () => {
     expect(levelCardStatus(level(), none).text).toBe('NEW');
     expect(levelCardStatus(level(), { ...none, bestWave: () => 7 }).text).toBe('BEST WAVE 7');
     expect(
-      levelCardStatus(level(), { isCompleted: () => true, bestWave: () => 15, stars: () => 2 })
-        .text
+      levelCardStatus(level(), { isCompleted: () => true, bestWave: () => 15, stars: () => 2 }).text
     ).toBe('★★☆');
     expect(levelCardStatus(level(), { ...none, isUnlocked: () => false }).kind).toBe('locked');
   });
