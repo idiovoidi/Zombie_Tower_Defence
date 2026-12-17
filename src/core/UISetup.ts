@@ -196,6 +196,7 @@ export function createUI(
   uiManager.registerComponent('timeControlUI', timeControlUI);
 
   mainMenu.setSettingsCallback(openSettings);
+  mainMenu.setRecordProvider(() => gameManager.getLevelManager().getBestWave('level8'));
 
   const debugTestUIManager = new DebugTestUIManager(app);
   debugTestUIManager.initialize(gameManager, gameManager.getWaveManager());
@@ -266,7 +267,7 @@ export function createUI(
   eventBus.on(GameEvents.GAME_OVER, data => {
     waveBanner.dismiss();
     settingsPanel.close();
-    gameOverScreen.showGameOver(data.score);
+    gameOverScreen.showGameOver(data.score, data);
     uiManager.setState(GameConfig.GAME_STATES.GAME_OVER);
   });
 

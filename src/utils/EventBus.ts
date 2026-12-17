@@ -67,7 +67,15 @@ export type GameEventPayloadMap = {
   [GameEvents.WAVE_COMPLETE]: { wave: number; zombiesSpawned: number; livesLost: number };
   [GameEvents.WAVE_END]: undefined;
   [GameEvents.GAME_START]: undefined;
-  [GameEvents.GAME_OVER]: { score: number };
+  [GameEvents.GAME_OVER]: {
+    score: number;
+    /** Wave reached. */
+    wave?: number;
+    /** Best wave on this level, this run included. */
+    bestWave?: number;
+    /** True when this run set the level's best wave. */
+    newBest?: boolean;
+  };
   [GameEvents.GAME_VICTORY]: {
     levelId: string;
     wave: number;

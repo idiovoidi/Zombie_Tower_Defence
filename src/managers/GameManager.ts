@@ -516,12 +516,15 @@ export class GameManager {
     this.score = finalScore;
 
     const level = this.levelManager.getCurrentLevel();
+    const wave = this.getWave();
+    let newBest = false;
     if (level) {
-      this.levelManager.recordBestWave(level.id, this.getWave());
+      newBest = this.levelManager.recordBestWave(level.id, wave);
     }
+    const bestWave = level ? this.levelManager.getBestWave(level.id) : wave;
 
     // Emit game over event
-    this.eventBus.emit(GameEvents.GAME_OVER, { score: finalScore });
+    this.eventBus.emit(GameEvents.GAME_OVER, { score: finalScore, wave, bestWave, newBest });
 
     if (this.analyticsState.isBalanceTrackingEnabled()) {
       this.analyticsState.getBalanceTrackingManager().performEndGameAnalysis();

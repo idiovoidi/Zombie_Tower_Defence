@@ -130,7 +130,27 @@ export class WaveManager {
     if (override) {
       return override.map(g => ({ ...g }));
     }
-    return this.waveData.get(wave) || [];
+    return this.waveData.get(wave) ?? WaveManager.beyondTable(this.waveData, wave);
+  }
+
+  /**
+   * Waves past the built-in table (Endless): repeat the last 20-wave block with
+   * 5% more zombies per wave beyond it, so the run keeps going and keeps rising.
+   */
+  public static beyondTable(table: Map<number, ZombieGroup[]>, wave: number): ZombieGroup[] {
+    const last = table.size;
+    if (wave <= last || last < 20) {
+      return [];
+    }
+    const source = table.get(last - 19 + ((wave - last - 1) % 20)) ?? [];
+    const scale = 1 + (wave - last) * 0.05;
+    return source.map(g => ({
+      ...g,
+      count:
+        g.type === GameConfig.ZOMBIE_TYPES.BOSS
+          ? g.count + Math.floor((wave - last) / 20)
+          : Math.ceil(g.count * scale),
+    }));
   }
 
   /** Built-in composition for a wave (ignores custom overrides). Useful for editor copy-from-default. */

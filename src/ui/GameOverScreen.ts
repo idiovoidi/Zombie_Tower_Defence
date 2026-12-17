@@ -6,6 +6,7 @@ import { UIComponent } from './UIComponent';
 
 export class GameOverScreen extends UIComponent {
   private scoreText: Text;
+  private detailText: Text;
   private onMainMenuCallback: (() => void) | null = null;
   private onRestartCallback: (() => void) | null = null;
 
@@ -42,8 +43,13 @@ export class GameOverScreen extends UIComponent {
 
     this.scoreText = MetalUI.createMonoText('SCORE: 0', 22, UI_COLORS.WARNING);
     this.scoreText.anchor.set(0.5);
-    this.scoreText.position.set(panelW / 2, 165);
+    this.scoreText.position.set(panelW / 2, 152);
     panel.addChild(this.scoreText);
+
+    this.detailText = MetalUI.createMonoText('', 13, UI_COLORS.TEXT_DIM);
+    this.detailText.anchor.set(0.5);
+    this.detailText.position.set(panelW / 2, 182);
+    panel.addChild(this.detailText);
 
     const restartButton = MetalUI.createMetalButton({
       label: 'REDEPLOY',
@@ -87,11 +93,22 @@ export class GameOverScreen extends UIComponent {
     // No animations needed
   }
 
-  public showGameOver(score: number): void {
+  public showGameOver(
+    score: number,
+    record?: { wave?: number; bestWave?: number; newBest?: boolean }
+  ): void {
     const next = `SCORE: ${score}`;
     if (this.scoreText.text !== next) {
       this.scoreText.text = next;
     }
+    let detail = '';
+    if (record?.wave) {
+      detail = record.newBest
+        ? `WAVE ${record.wave}  ·  NEW BEST`
+        : `WAVE ${record.wave}  ·  BEST ${record.bestWave ?? record.wave}`;
+    }
+    this.detailText.text = detail;
+    this.detailText.style.fill = record?.newBest ? UI_COLORS.READY : UI_COLORS.TEXT_DIM;
     this.visible = true;
   }
 

@@ -8,6 +8,8 @@ export class MainMenu extends UIComponent {
   private onStartCallback: (() => void) | null = null;
   private onMapCreatorCallback: (() => void) | null = null;
   private onSettingsCallback: (() => void) | null = null;
+  private recordText: Text | null = null;
+  private recordProvider: (() => number) | null = null;
 
   constructor() {
     super();
@@ -90,6 +92,11 @@ export class MainMenu extends UIComponent {
     settingsButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 310);
     panel.addChild(settingsButton);
 
+    this.recordText = MetalUI.createMonoText('', 12, UI_COLORS.READY);
+    this.recordText.anchor.set(0.5);
+    this.recordText.position.set(panelW / 2, 380);
+    panel.addChild(this.recordText);
+
     const footer = new Text({
       text: 'AUTHORIZED PERSONNEL ONLY',
       style: {
@@ -101,12 +108,31 @@ export class MainMenu extends UIComponent {
       },
     });
     footer.anchor.set(0.5);
-    footer.position.set(panelW / 2, panelH - 28);
+    footer.position.set(panelW / 2, panelH - 18);
     panel.addChild(footer);
   }
 
   public update(_deltaTime: number): void {
     // Main menu is static
+  }
+
+  public override show(): void {
+    super.show();
+    this.refreshRecord();
+  }
+
+  /** Supplies the Endless best wave shown under the buttons (0 hides the line). */
+  public setRecordProvider(provider: () => number): void {
+    this.recordProvider = provider;
+    this.refreshRecord();
+  }
+
+  private refreshRecord(): void {
+    if (!this.recordText) {
+      return;
+    }
+    const best = this.recordProvider?.() ?? 0;
+    this.recordText.text = best > 0 ? `ENDLESS SIEGE RECORD: WAVE ${best}` : '';
   }
 
   private onStartClicked(): void {
