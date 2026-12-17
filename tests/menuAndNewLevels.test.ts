@@ -44,7 +44,7 @@ describe('new levels', () => {
       .getAllCampaignLevels()
       .map(l => l.id);
     expect(ids).toEqual([...CAMPAIGN_ORDER]);
-    expect(ids.at(-1)).toBe('level8');
+    expect(ids[ids.length - 1]).toBe('level8');
   });
 });
 
