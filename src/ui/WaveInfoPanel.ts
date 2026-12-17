@@ -115,7 +115,7 @@ export class WaveInfoPanel extends UIPanel {
     const row = new Container();
     row.position.set(pad, y);
 
-    const diff = this.waveManager?.getDifficultyModifier() ?? 1;
+    const diff = this.waveManager?.getBaseDifficulty() ?? 1;
     const diffPct = Math.round(diff * 100);
     const diffColor = diff > 1.05 ? 0xff6b6b : diff < 0.95 ? 0x69f0ae : 0xb0bec5;
 

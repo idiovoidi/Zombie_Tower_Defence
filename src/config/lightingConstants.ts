@@ -1,5 +1,5 @@
 /**
- * Pseudo-3D lighting tuning (see docs/Pseudo3D_Lighting_Plan.md).
+ * Pseudo-3D lighting tuning.
  *
  * The light comes from the top-right by default. All effects (ground shadows, surface shading)
  * read one shared light from the LightingManager, so changing it moves everything together.

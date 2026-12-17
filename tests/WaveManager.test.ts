@@ -199,11 +199,9 @@ describe('WaveManager', () => {
       expect(damage).toBe(11); // 10 + (1 * 1.5) * 1.0 = 11.5, floored to 11
     });
 
-    test('should calculate correct damage for Tank Zombie with difficulty modifier', () => {
-      // biome-ignore lint/suspicious/noExplicitAny: Test needs access to private property
-      (waveManager as any).difficultyModifier = 1.2;
+    test('should calculate correct damage for Tank Zombie on a later wave', () => {
       const damage = waveManager.calculateZombieDamage(GameConfig.ZOMBIE_TYPES.TANK, 5);
-      expect(damage).toBe(34); // 25 + (5 * 1.5) * 1.2 = 25 + 7.5 * 1.2 = 25 + 9 = 34
+      expect(damage).toBe(32); // 25 + 5 * 1.5 = 32.5 -> 32
     });
   });
 
@@ -240,40 +238,6 @@ describe('WaveManager', () => {
       // Wave 4: 10 * (1.08^4) * 1.0 = 10 * 1.3605 ≈ 13
       // Wave 5: 10 * (1.08^5) * 1.0 * 1.2 = 10 * 1.4693 * 1.2 ≈ 17
       expect(count2).toBeGreaterThan(count1);
-    });
-  });
-
-  describe('Difficulty Adjustment', () => {
-    test('should reduce difficulty for poor performance', () => {
-      const initialModifier = waveManager.getDifficultyModifier();
-      waveManager.updatePerformanceMetrics(60, 0, 100); // 60% kill rate
-      const newModifier = waveManager.getDifficultyModifier();
-      expect(newModifier).toBeLessThan(initialModifier);
-    });
-
-    test('should increase difficulty for good performance', () => {
-      const initialModifier = waveManager.getDifficultyModifier();
-      waveManager.updatePerformanceMetrics(95, 0, 100); // 95% kill rate
-      const newModifier = waveManager.getDifficultyModifier();
-      expect(newModifier).toBeGreaterThan(initialModifier);
-    });
-
-    test('should enforce minimum difficulty modifier', () => {
-      // Set very low performance multiple times
-      for (let i = 0; i < 10; i++) {
-        waveManager.updatePerformanceMetrics(30, 0, 100); // 30% kill rate
-      }
-      const modifier = waveManager.getDifficultyModifier();
-      expect(modifier).toBeGreaterThanOrEqual(0.7); // Should not go below minimum
-    });
-
-    test('should enforce maximum difficulty modifier', () => {
-      // Set very high performance multiple times
-      for (let i = 0; i < 10; i++) {
-        waveManager.updatePerformanceMetrics(98, 0, 100); // 98% kill rate
-      }
-      const modifier = waveManager.getDifficultyModifier();
-      expect(modifier).toBeLessThanOrEqual(1.3); // Should not exceed maximum
     });
   });
 

@@ -113,4 +113,11 @@ describe('validateCustomMap', () => {
   test('createEmptyCustomMapDocument sets schema version', () => {
     expect(createEmptyCustomMapDocument().version).toBe(CUSTOM_MAP_SCHEMA_VERSION);
   });
+
+  test('rejects a tiny cell size that would freeze the import', () => {
+    const doc = validDoc();
+    doc.map.cellSize = 0.001;
+    const result = validateCustomMap(doc);
+    expect(result.valid).toBe(false);
+  });
 });

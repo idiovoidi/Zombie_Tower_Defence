@@ -55,6 +55,10 @@ function validateZombieGroup(group: unknown, wave: number, index: number): strin
   return errors;
 }
 
+const MIN_CELL_SIZE = 8;
+const MAX_CELL_SIZE = 256;
+const MAX_MAP_SIZE = 8192;
+
 function validateMapSection(map: unknown, errors: string[]): void {
   if (!isRecord(map)) {
     errors.push('map is required');
@@ -65,14 +69,15 @@ function validateMapSection(map: unknown, errors: string[]): void {
   const height = asNumber(map['height']);
   const cellSize = asNumber(map['cellSize']);
 
-  if (width === undefined || width <= 0) {
-    errors.push('map.width must be a positive number');
+  if (width === undefined || width <= 0 || width > MAX_MAP_SIZE) {
+    errors.push(`map.width must be between 1 and ${MAX_MAP_SIZE}`);
   }
-  if (height === undefined || height <= 0) {
-    errors.push('map.height must be a positive number');
+  if (height === undefined || height <= 0 || height > MAX_MAP_SIZE) {
+    errors.push(`map.height must be between 1 and ${MAX_MAP_SIZE}`);
   }
-  if (cellSize === undefined || cellSize <= 0) {
-    errors.push('map.cellSize must be a positive number');
+  // A tiny cell makes the grid huge and can freeze the import
+  if (cellSize === undefined || cellSize < MIN_CELL_SIZE || cellSize > MAX_CELL_SIZE) {
+    errors.push(`map.cellSize must be between ${MIN_CELL_SIZE} and ${MAX_CELL_SIZE}`);
   }
 
   if (!Array.isArray(map['waypoints'])) {

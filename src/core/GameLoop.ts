@@ -70,6 +70,7 @@ export function startGameLoop(
       ui.tips.update(deltaTime);
     }
     ui.tipBox.sync(ui.towerShop.visible);
+    ui.sidePlate.visible = ui.bottomBar.visible;
 
     // HUD / BottomBar / shop affordability refresh on EventBus (see bindGameHudEvents)
 

@@ -26,7 +26,7 @@ export class WaveManager {
 
   /**
    * Level difficulty -> horde pressure. Scales zombie counts up and spawn intervals down
-   * (harder = more zombies, arriving closer together). Independent of the adaptive modifier.
+   * (harder = more zombies, arriving closer together).
    */
   public static readonly DIFFICULTY_SCALE: Readonly<
     Record<'Easy' | 'Normal' | 'Hard' | 'Nightmare', number>
@@ -71,12 +71,6 @@ export class WaveManager {
   private waveData: Map<number, ZombieGroup[]>;
   /** Sparse per-wave overrides from custom maps; null means use built-in table. */
   private waveOverrides: Map<number, ZombieGroup[]> | null;
-  private playerPerformance: {
-    killRate: number;
-    livesLost: number;
-    resourceEfficiency: number;
-  };
-  private difficultyModifier: number;
   /** Per-level pressure from the level's difficulty label (1 = Normal). */
   private baseDifficulty = 1.0;
 
@@ -84,12 +78,6 @@ export class WaveManager {
     this.currentWave = 1;
     this.waveData = buildDefaultWaveTable();
     this.waveOverrides = null;
-    this.playerPerformance = {
-      killRate: 100,
-      livesLost: 0,
-      resourceEfficiency: 100,
-    };
-    this.difficultyModifier = 1.0;
   }
 
   /** Necro Tank appears on wave 12, then every 5th wave from 15 onward. */
@@ -166,12 +154,6 @@ export class WaveManager {
   // Reset wave manager to initial state (for new game)
   public reset(startWave = 1): void {
     this.currentWave = Math.max(1, Math.floor(startWave));
-    this.playerPerformance = {
-      killRate: 100,
-      livesLost: 0,
-      resourceEfficiency: 100,
-    };
-    this.difficultyModifier = 1.0;
     // Intentionally keep waveOverrides — they belong to the active custom map session.
   }
 
@@ -217,44 +199,7 @@ export class WaveManager {
     }
 
     // Scale damage based on wave (from design document)
-    return Math.floor(baseDamage + wave * 1.5 * this.difficultyModifier);
-  }
-
-  // Update player performance metrics
-  public updatePerformanceMetrics(
-    killRate: number,
-    livesLost: number,
-    resourceEfficiency: number
-  ): void {
-    this.playerPerformance = {
-      killRate,
-      livesLost,
-      resourceEfficiency,
-    };
-
-    // Adjust difficulty based on performance
-    this.adjustDifficulty();
-  }
-
-  // Adjust difficulty based on player performance
-  private adjustDifficulty(): void {
-    // Below 70% kill rate: Reduce next wave zombie count by 15%
-    if (this.playerPerformance.killRate < 70) {
-      this.difficultyModifier = Math.max(0.85, this.difficultyModifier - 0.15);
-    }
-    // Above 90% kill rate: Increase next wave zombie count by 10%
-    else if (this.playerPerformance.killRate > 90) {
-      this.difficultyModifier = Math.min(1.2, this.difficultyModifier + 0.1);
-    }
-
-    // Fast track players: +5% difficulty if consistently above 95% performance
-    if (this.playerPerformance.killRate > 95) {
-      this.difficultyModifier = Math.min(1.3, this.difficultyModifier + 0.05);
-    }
-    // Struggling players: -10% difficulty if below 60% performance for 3 consecutive waves
-    else if (this.playerPerformance.killRate < 60) {
-      this.difficultyModifier = Math.max(0.7, this.difficultyModifier - 0.1);
-    }
+    return Math.floor(baseDamage + wave * 1.5);
   }
 
   /** Set the level's base difficulty (see DIFFICULTY_SCALE). Survives reset(). */
@@ -266,19 +211,13 @@ export class WaveManager {
     return this.baseDifficulty;
   }
 
-  // Get difficulty modifier
-  public getDifficultyModifier(): number {
-    return this.difficultyModifier;
-  }
-
   // Calculate spawn rate with scaling (from design document)
   public calculateSpawnRate(baseInterval: number, wave: number, type?: string): number {
     // Elites stay spaced out — milder interval decay than the horde
     const isElite = WaveManager.isEliteZombieType(type);
     const decayBase = isElite ? 0.98 : 0.95;
     const minInterval = isElite ? 4.0 : 0.5;
-    const scaledInterval =
-      (baseInterval * decayBase ** wave * this.difficultyModifier) / this.baseDifficulty;
+    const scaledInterval = (baseInterval * decayBase ** wave) / this.baseDifficulty;
     // ZOMBIE_SPAWN_RATE_MULTIPLIER: lower = fewer spawns (longer interval)
     const debugFactor =
       DebugConstants.ENABLED && DebugConstants.ZOMBIE_SPAWN_RATE_MULTIPLIER > 0
@@ -296,13 +235,10 @@ export class WaveManager {
       if (type === GameConfig.ZOMBIE_TYPES.BOSS && wave % 10 === 0) {
         count += 1;
       }
-      return Math.max(
-        baseCount > 0 ? 1 : 0,
-        Math.floor(count * Math.min(1.15, this.difficultyModifier))
-      );
+      return Math.max(baseCount > 0 ? 1 : 0, Math.floor(count));
     }
 
-    let count = baseCount * 1.08 ** wave * this.difficultyModifier * this.baseDifficulty;
+    let count = baseCount * 1.08 ** wave * this.baseDifficulty;
 
     // 20% spikes every 5 waves
     if (wave % 5 === 0) {

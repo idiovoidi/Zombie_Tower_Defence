@@ -1,4 +1,4 @@
-import type { Application } from 'pixi.js';
+import type { Application, Container } from 'pixi.js';
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import { UI_DIMENSIONS } from '../config/visualConstants';
@@ -56,6 +56,8 @@ export interface UIContext {
   abilityBar: AbilityBar;
   tips: TipsManager;
   tipBox: TipBox;
+  /** Steel plate behind the shop column; only shown in a level. */
+  sidePlate: Container;
   towerInfoPanel: TowerInfoPanel;
   campUpgradePanel: CampUpgradePanel;
   moneyAnimation: MoneyAnimation;
@@ -497,6 +499,7 @@ export function createUI(
     abilityBar,
     tips,
     tipBox,
+    sidePlate,
     towerInfoPanel,
     campUpgradePanel,
     moneyAnimation,
