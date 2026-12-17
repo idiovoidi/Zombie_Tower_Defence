@@ -86,6 +86,98 @@ function createForkedMap(): MapData {
   };
 }
 
+/** Three lanes from one split: a short middle zig-zag between two long outer loops. */
+function createCrossroadsMap(): MapData {
+  const pathGraph: PathGraph = {
+    nodes: [
+      { id: 'spawn', x: 50, y: 384 },
+      { id: 'gate', x: 180, y: 384 },
+      { id: 'split', x: 300, y: 384 },
+      { id: 'north_a', x: 300, y: 120 },
+      { id: 'north_b', x: 800, y: 120 },
+      { id: 'mid_a', x: 440, y: 384 },
+      { id: 'mid_b', x: 440, y: 270 },
+      { id: 'mid_c', x: 660, y: 270 },
+      { id: 'mid_d', x: 660, y: 384 },
+      { id: 'south_a', x: 300, y: 620 },
+      { id: 'south_b', x: 800, y: 620 },
+      { id: 'merge', x: 800, y: 384 },
+      { id: 'camp', x: 950, y: 384 },
+    ],
+    edges: [
+      { from: 'spawn', to: 'gate' },
+      { from: 'gate', to: 'split' },
+      { from: 'split', to: 'north_a' },
+      { from: 'north_a', to: 'north_b' },
+      { from: 'north_b', to: 'merge' },
+      { from: 'split', to: 'mid_a' },
+      { from: 'mid_a', to: 'mid_b' },
+      { from: 'mid_b', to: 'mid_c' },
+      { from: 'mid_c', to: 'mid_d' },
+      { from: 'mid_d', to: 'merge' },
+      { from: 'split', to: 'south_a' },
+      { from: 'south_a', to: 'south_b' },
+      { from: 'south_b', to: 'merge' },
+      { from: 'merge', to: 'camp' },
+    ],
+    spawnId: 'spawn',
+    endId: 'camp',
+  };
+  return {
+    name: 'crossroads',
+    width: 1024,
+    height: 768,
+    waypoints: resolveRandomPath(pathGraph, () => 0),
+    pathGraph,
+  };
+}
+
+/** Two forks in a row: the horde splits, rejoins, then splits again before camp. */
+function createTwinForksMap(): MapData {
+  const pathGraph: PathGraph = {
+    nodes: [
+      { id: 'spawn', x: 50, y: 384 },
+      { id: 'fork1', x: 190, y: 384 },
+      { id: 'n1_a', x: 280, y: 170 },
+      { id: 'n1_b', x: 440, y: 170 },
+      { id: 's1_a', x: 280, y: 600 },
+      { id: 's1_b', x: 440, y: 600 },
+      { id: 'fork2', x: 530, y: 384 },
+      { id: 'n2_a', x: 620, y: 120 },
+      { id: 'n2_b', x: 780, y: 120 },
+      { id: 's2_a', x: 620, y: 620 },
+      { id: 's2_b', x: 780, y: 620 },
+      { id: 'merge', x: 860, y: 384 },
+      { id: 'camp', x: 950, y: 384 },
+    ],
+    edges: [
+      { from: 'spawn', to: 'fork1' },
+      { from: 'fork1', to: 'n1_a' },
+      { from: 'n1_a', to: 'n1_b' },
+      { from: 'n1_b', to: 'fork2' },
+      { from: 'fork1', to: 's1_a' },
+      { from: 's1_a', to: 's1_b' },
+      { from: 's1_b', to: 'fork2' },
+      { from: 'fork2', to: 'n2_a' },
+      { from: 'n2_a', to: 'n2_b' },
+      { from: 'n2_b', to: 'merge' },
+      { from: 'fork2', to: 's2_a' },
+      { from: 's2_a', to: 's2_b' },
+      { from: 's2_b', to: 'merge' },
+      { from: 'merge', to: 'camp' },
+    ],
+    spawnId: 'spawn',
+    endId: 'camp',
+  };
+  return {
+    name: 'twinforks',
+    width: 1024,
+    height: 768,
+    waypoints: resolveRandomPath(pathGraph, () => 0),
+    pathGraph,
+  };
+}
+
 export class MapManager {
   private maps: Map<string, MapData>;
   private currentMap: string;
@@ -191,6 +283,27 @@ export class MapManager {
     );
 
     this.maps.set('forked', createForkedMap());
+    this.maps.set('crossroads', createCrossroadsMap());
+    this.maps.set('twinforks', createTwinForksMap());
+
+    // Long hairpin serpentine: lots of road, but every tower sees two or three passes
+    this.maps.set(
+      'switchback',
+      withLinearGraph('switchback', 1024, 768, [
+        { x: 50, y: 384 },
+        { x: 200, y: 384 },
+        { x: 200, y: 110 },
+        { x: 340, y: 110 },
+        { x: 340, y: 620 },
+        { x: 480, y: 620 },
+        { x: 480, y: 110 },
+        { x: 620, y: 110 },
+        { x: 620, y: 620 },
+        { x: 760, y: 620 },
+        { x: 760, y: 384 },
+        { x: 950, y: 384 },
+      ])
+    );
 
     // Wider map (1.5× play viewport) — requires camera pan to reach camp
     this.maps.set(
@@ -244,6 +357,35 @@ export class MapManager {
 
     this.currentMap = mapName;
     return true;
+  }
+
+  /** Road layout of a map for a level-card thumbnail (segments plus spawn and camp). */
+  public getPathPreview(mapName: string):
+    | {
+        width: number;
+        height: number;
+        segments: PathSegment[];
+        spawn: Waypoint;
+        camp: Waypoint;
+      }
+    | undefined {
+    const map = this.maps.get(mapName);
+    if (!map) {
+      return undefined;
+    }
+    const graph = ensurePathGraph(map);
+    const spawn = getSpawnWaypoint(graph);
+    const camp = getEndWaypoint(graph);
+    if (!spawn || !camp) {
+      return undefined;
+    }
+    return {
+      width: map.width,
+      height: map.height,
+      segments: pathGraphToSegments(graph),
+      spawn,
+      camp,
+    };
   }
 
   public getCurrentMap(): MapData | undefined {

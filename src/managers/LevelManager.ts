@@ -23,6 +23,26 @@ export interface LevelData {
   };
 }
 
+/** Play order for menus: branches sit next to the level that unlocks them; Endless last. */
+export const CAMPAIGN_ORDER: readonly string[] = [
+  'level1',
+  'level2',
+  'level7',
+  'level9',
+  'level3',
+  'level10',
+  'level4',
+  'level11',
+  'level5',
+  'level6',
+  'level8',
+];
+
+function campaignRank(id: string): number {
+  const index = CAMPAIGN_ORDER.indexOf(id);
+  return index === -1 ? CAMPAIGN_ORDER.length : index;
+}
+
 export class LevelManager {
   private levels: Map<string, LevelData>;
   private currentLevel: string;
@@ -144,6 +164,45 @@ export class LevelManager {
       unlockConditions: { previousLevel: 'level1' },
     });
 
+    this.levels.set('level9', {
+      id: 'level9',
+      name: 'The Crossroads',
+      description: 'The horde splits three ways - cover every lane before they meet',
+      map: 'crossroads',
+      difficulty: 'Normal',
+      startingMoney: 850,
+      startingLives: 80,
+      totalWaves: 14,
+      resourceModifiers: { wood: 1.0, metal: 1.2, energy: 1.0 },
+      unlockConditions: { previousLevel: 'level7' },
+    });
+
+    this.levels.set('level10', {
+      id: 'level10',
+      name: 'Switchback Hill',
+      description: 'A long hairpin climb - place towers where the road doubles back',
+      map: 'switchback',
+      difficulty: 'Hard',
+      startingMoney: 600,
+      startingLives: 60,
+      totalWaves: 16,
+      resourceModifiers: { wood: 1.2, metal: 1.0, energy: 1.0 },
+      unlockConditions: { previousLevel: 'level3' },
+    });
+
+    this.levels.set('level11', {
+      id: 'level11',
+      name: 'Twin Forks',
+      description: 'Two forks in a row - the dead split, rejoin, then split again',
+      map: 'twinforks',
+      difficulty: 'Nightmare',
+      startingMoney: 450,
+      startingLives: 45,
+      totalWaves: 20,
+      resourceModifiers: { wood: 0.8, metal: 1.4, energy: 1.2 },
+      unlockConditions: { previousLevel: 'level4' },
+    });
+
     // Unlock the first level by default, plus anything earned in earlier sessions
     this.unlockedLevels.add('level1');
     for (const id of this.progress.getUnlocked()) {
@@ -205,9 +264,24 @@ export class LevelManager {
     return Array.from(this.levels.values()).filter(level => this.unlockedLevels.has(level.id));
   }
 
-  /** Every built-in campaign level, locked or not (for level-select display). */
+  /** Every built-in campaign level, locked or not, in play order (for level-select display). */
   public getAllCampaignLevels(): LevelData[] {
-    return Array.from(this.levels.values()).filter(level => !level.id.startsWith('custom_'));
+    return Array.from(this.levels.values())
+      .filter(level => !level.id.startsWith('custom_'))
+      .sort((a, b) => campaignRank(a.id) - campaignRank(b.id));
+  }
+
+  /**
+   * The level a "Continue" button should open: the first unlocked campaign level (in play
+   * order) that has not been cleared, skipping Endless. Undefined once everything is cleared.
+   */
+  public getNextCampaignLevel(): LevelData | undefined {
+    return this.getAllCampaignLevels().find(
+      level =>
+        level.totalWaves !== undefined &&
+        this.unlockedLevels.has(level.id) &&
+        !this.progress.isCompleted(level.id)
+    );
   }
 
   /** Built-in campaign levels only (excludes custom_* ids). */

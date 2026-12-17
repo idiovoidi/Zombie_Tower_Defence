@@ -16,7 +16,18 @@ vi.mock('pixi.js');
 
 const REPORT =
   Boolean(process.env['BALANCE_REPORT']) || process.env['npm_lifecycle_event'] === 'sim:balance';
-const CAMPAIGN = ['level1', 'level2', 'level7', 'level3', 'level4', 'level5', 'level6'];
+const CAMPAIGN = [
+  'level1',
+  'level2',
+  'level7',
+  'level9',
+  'level3',
+  'level10',
+  'level4',
+  'level11',
+  'level5',
+  'level6',
+];
 const SEEDS = REPORT ? [11, 22, 33, 44, 55] : [11, 22];
 
 const PLAYERS: Record<'strong' | 'steady' | 'casual', Omit<SimOptions, 'seed'>> = {
