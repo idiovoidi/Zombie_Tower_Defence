@@ -7,6 +7,7 @@ const KEYS = {
   volume: 'ztd.volume',
   speed: 'ztd.speed',
   aim: 'ztd.aim',
+  tipsDone: 'ztd.tipsDone',
 } as const;
 
 function read(key: string): string | null {
@@ -57,5 +58,14 @@ export const PlayerPrefs = {
 
   setAim(mode: string): void {
     write(KEYS.aim, mode);
+  },
+
+  /** True once the first-game tips have been seen. */
+  getTipsDone(): boolean {
+    return read(KEYS.tipsDone) === '1';
+  },
+
+  setTipsDone(): void {
+    write(KEYS.tipsDone, '1');
   },
 };

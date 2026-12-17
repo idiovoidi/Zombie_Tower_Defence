@@ -6,6 +6,7 @@ import { customMapStore, syncCustomMapsToManagers } from '../customMaps';
 import { type CustomMapDocument, customLevelId, customMapKey } from '../customMaps/types';
 import type { GameManager } from '../managers/GameManager';
 import type { TimeControlManager } from '../managers/TimeControlManager';
+import { TipsManager } from '../managers/TipsManager';
 import { AbilityBar } from '../ui/AbilityBar';
 import { BottomBar } from '../ui/BottomBar';
 import { CampUpgradePanel } from '../ui/CampUpgradePanel';
@@ -19,6 +20,7 @@ import { MoneyAnimation } from '../ui/MoneyAnimation';
 import { NextWavePreview } from '../ui/NextWavePreview';
 import { SettingsPanel } from '../ui/SettingsPanel';
 import { TimeControlUI } from '../ui/TimeControlUI';
+import { TipBox } from '../ui/TipBox';
 import { TowerInfoPanel } from '../ui/TowerInfoPanel';
 import { TowerShop } from '../ui/TowerShop';
 import { MetalUI } from '../ui/theme/MetalUI';
@@ -28,6 +30,7 @@ import { WaveBanner } from '../ui/WaveBanner';
 import { announceWaveClear, announceWaveStart, previewWave } from '../ui/waveAnnouncement';
 import { DebugUtils } from '../utils/DebugUtils';
 import { GameEvents } from '../utils/EventBus';
+import { PlayerPrefs } from '../utils/PlayerPrefs';
 import { VisualEffects } from '../utils/VisualEffects';
 
 /** Picking a call-in drops any tower being placed (one thing follows the mouse at a time). */
@@ -51,6 +54,8 @@ export interface UIContext {
   bottomBar: BottomBar;
   towerShop: TowerShop;
   abilityBar: AbilityBar;
+  tips: TipsManager;
+  tipBox: TipBox;
   towerInfoPanel: TowerInfoPanel;
   campUpgradePanel: CampUpgradePanel;
   moneyAnimation: MoneyAnimation;
@@ -145,6 +150,17 @@ export function createUI(
   );
   abilityBar.position.set(8, 688);
   towerShop.addChild(abilityBar);
+
+  const tips = new TipsManager({
+    isDone: () => PlayerPrefs.getTipsDone(),
+    markDone: () => PlayerPrefs.setTipsDone(),
+  });
+  const tipBox = new TipBox(tips);
+  tipBox.position.set(
+    (UI_DIMENSIONS.PLAY_AREA_WIDTH - TipBox.SIZE.width) / 2,
+    screenHeight - bottomBarHeight - TipBox.SIZE.height - 14
+  );
+  uiManager.registerComponent('tipBox', tipBox);
 
   // Placed in the play area when a tower is selected (see TowerInfoPanel.placementFor)
   const towerInfoPanel = new TowerInfoPanel(towerManager);
@@ -478,6 +494,8 @@ export function createUI(
     bottomBar,
     towerShop,
     abilityBar,
+    tips,
+    tipBox,
     towerInfoPanel,
     campUpgradePanel,
     moneyAnimation,
@@ -572,12 +590,22 @@ function bindGameHudEvents(gameManager: GameManager, ui: UIContext): void {
   eventBus.on(GameEvents.LIFE_LOST, refreshLives);
   eventBus.on(GameEvents.LIVES_CHANGED, refreshLives);
   eventBus.on(GameEvents.WAVE_START, ({ wave }) => {
+    if (wave === 1) {
+      ui.tips.begin(gameManager.getCurrentLevel()?.id === 'level1');
+    } else {
+      ui.tips.notify('waveStarted');
+    }
     refreshWave();
     ui.bottomBar.hideNextWaveButton();
 
     ui.waveBanner.announce(announceWaveStart(wave, waveGroupCounts(gameManager, wave)));
     refreshNextWavePreview(gameManager, ui);
   });
+  eventBus.on(GameEvents.TOWER_PLACED, () => ui.tips.notify('towerPlaced'));
+  eventBus.on(GameEvents.TOWER_UPGRADED, () => ui.tips.notify('towerUpgraded'));
+  eventBus.on(GameEvents.ABILITY_USED, () => ui.tips.notify('abilityUsed'));
+  eventBus.on(GameEvents.GAME_OVER, () => ui.tips.stop());
+  eventBus.on(GameEvents.GAME_VICTORY, () => ui.tips.stop());
   eventBus.on(GameEvents.WAVE_COMPLETE, ({ wave, livesLost }) => {
     ui.bottomBar.showNextWaveButton();
     ui.waveBanner.announce(announceWaveClear(wave, livesLost));
