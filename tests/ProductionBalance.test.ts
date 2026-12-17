@@ -37,7 +37,7 @@ describe('production balance (debug off)', () => {
     expect(tm.getTowerCost('Grenade')).toBe(125);
     expect(tm.getTowerCost('Sludge')).toBe(80);
     expect(tm.calculateTowerRange('MachineGun', 1)).toBe(210);
-    expect(tm.calculateTowerRange('Sniper', 1)).toBe(525);
+    expect(tm.calculateTowerRange('Sniper', 1)).toBe(460);
   });
 
   test('starting economy is 1000 money / 100 lives', () => {

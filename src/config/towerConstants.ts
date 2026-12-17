@@ -106,7 +106,7 @@ export const TowerConstants = {
   SNIPER: {
     cost: 90,
     damage: 95,
-    range: 525,
+    range: 460,
     fireRate: 0.85,
     health: 80,
     specialAbility: 'High single-target damage, armor-piercing',
