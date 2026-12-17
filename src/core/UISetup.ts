@@ -17,6 +17,7 @@ import { LevelSelectMenu } from '../ui/LevelSelectMenu';
 import { MainMenu } from '../ui/MainMenu';
 import { MapEditorScreen } from '../ui/MapEditorScreen';
 import { MoneyAnimation } from '../ui/MoneyAnimation';
+import { menuProgress } from '../ui/menuData';
 import { NextWavePreview } from '../ui/NextWavePreview';
 import { SettingsPanel } from '../ui/SettingsPanel';
 import { TimeControlUI } from '../ui/TimeControlUI';
@@ -198,7 +199,7 @@ export function createUI(
   uiManager.registerComponent('timeControlUI', timeControlUI);
 
   mainMenu.setSettingsCallback(openSettings);
-  mainMenu.setRecordProvider(() => gameManager.getLevelManager().getBestWave('level8'));
+  mainMenu.setProgressProvider(() => menuProgress(gameManager.getLevelManager()));
 
   const debugTestUIManager = new DebugTestUIManager(app);
   debugTestUIManager.initialize(gameManager, gameManager.getWaveManager());
@@ -307,6 +308,7 @@ export function createUI(
         bestWave: id => levelManager.getBestWave(id),
         stars: id => levelManager.getStars(id),
         isUnlocked: id => levelManager.isLevelUnlocked(id),
+        pathPreview: level => gameManager.getMapManager().getPathPreview(level.map),
       }
     );
   };
@@ -366,7 +368,7 @@ export function createUI(
     refreshLevelSelect();
   });
 
-  levelSelectMenu.setLevelSelectCallback((levelId: string) => {
+  const startChosenLevel = (levelId: string): void => {
     DebugUtils.debug(`Loading level: ${levelId}`);
     if (levelId.startsWith('custom_')) {
       const docId = levelId.slice('custom_'.length);
@@ -382,6 +384,25 @@ export function createUI(
     uiManager.setState(gameManager.getCurrentState());
     setupCampClickCallback(gameManager, campUpgradePanel);
     pushHudAfterPlayStart();
+  };
+  levelSelectMenu.setLevelSelectCallback(startChosenLevel);
+  mainMenu.setContinueCallback(startChosenLevel);
+
+  // Keyboard for the two menu screens (in-game keys live in KeyboardBindings)
+  window.addEventListener('keydown', event => {
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || settingsPanel.isOpen()) {
+      return;
+    }
+    const state = uiManager.getCurrentState();
+    const used =
+      state === GameConfig.GAME_STATES.MAIN_MENU
+        ? mainMenu.handleKey(event.key)
+        : state === GameConfig.GAME_STATES.LEVEL_SELECT
+          ? levelSelectMenu.handleKey(event.key)
+          : false;
+    if (used) {
+      event.preventDefault();
+    }
   });
 
   levelSelectMenu.setBackCallback(() => {
