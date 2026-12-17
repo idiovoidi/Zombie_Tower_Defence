@@ -40,6 +40,20 @@ export class InputManager {
   private panLastDesignX = 0;
   private panLastDesignY = 0;
 
+  /**
+   * Touch: a finger press is held back until it lifts, so a tap, a drag and a
+   * long-press (cancel, like right-click) can be told apart.
+   */
+  private touch: {
+    id: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    longPressed: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  private touchPanAllowed: () => boolean = () => false;
+
   constructor(app: Application, scaleManager: ScaleManager) {
     this.app = app;
     this.scaleManager = scaleManager;
@@ -102,6 +116,10 @@ export class InputManager {
         this.beginPan(event);
         return;
       }
+      if (event.pointerType === 'touch') {
+        this.beginTouch(event);
+        return;
+      }
 
       const coords = this.getCoordinates(event);
       this.callbacks.onPointerDown.forEach(callback => {
@@ -114,6 +132,9 @@ export class InputManager {
         this.updatePan(event);
         return;
       }
+      if (event.pointerType === 'touch' && !this.moveTouch(event)) {
+        return;
+      }
 
       const coords = this.getCoordinates(event);
       this.callbacks.onPointerMove.forEach(callback => {
@@ -122,6 +143,10 @@ export class InputManager {
     });
 
     this.app.stage.on('pointerup', (event: FederatedPointerEvent) => {
+      if (event.pointerType === 'touch') {
+        this.endTouch(event);
+        return;
+      }
       if (this.isPanning && event.button === 1) {
         this.endPan();
         return;
@@ -134,6 +159,7 @@ export class InputManager {
     });
 
     this.app.stage.on('pointerupoutside', (_event: FederatedPointerEvent) => {
+      this.clearTouch();
       if (this.isPanning) {
         this.endPan();
       }
@@ -174,6 +200,93 @@ export class InputManager {
       { passive: false }
     );
   }
+
+  /** Lets one-finger drags pan the map when nothing is being placed or aimed. */
+  public setTouchPanAllowed(allowed: () => boolean): void {
+    this.touchPanAllowed = allowed;
+  }
+
+  private beginTouch(event: FederatedPointerEvent): void {
+    this.clearTouch();
+    const design = this.scaleManager.screenToGame(event.global.x, event.global.y);
+    const touch = {
+      id: event.pointerId,
+      startX: design.x,
+      startY: design.y,
+      moved: false,
+      longPressed: false,
+      timer: null as ReturnType<typeof setTimeout> | null,
+    };
+    const coords = this.getCoordinates(event);
+    touch.timer = setTimeout(() => {
+      touch.timer = null;
+      if (this.touch === touch && !touch.moved) {
+        touch.longPressed = true;
+        this.callbacks.onRightClick.forEach(callback => {
+          callback(coords, event);
+        });
+      }
+    }, InputManager.LONG_PRESS_MS);
+    this.touch = touch;
+  }
+
+  /** Returns true when the move should reach the normal pointer-move handlers. */
+  private moveTouch(event: FederatedPointerEvent): boolean {
+    const touch = this.touch;
+    if (!touch || touch.id !== event.pointerId || touch.longPressed) {
+      return !touch;
+    }
+    const design = this.scaleManager.screenToGame(event.global.x, event.global.y);
+    if (
+      !touch.moved &&
+      Math.hypot(design.x - touch.startX, design.y - touch.startY) > InputManager.TAP_SLOP
+    ) {
+      touch.moved = true;
+      if (touch.timer) {
+        clearTimeout(touch.timer);
+        touch.timer = null;
+      }
+      if (
+        this.touchPanAllowed() &&
+        this.camera &&
+        this.isInPlayAreaDesign(touch.startX, touch.startY)
+      ) {
+        this.isPanning = true;
+        this.panLastDesignX = design.x;
+        this.panLastDesignY = design.y;
+        return false;
+      }
+    }
+    // Dragging while placing or aiming moves the preview under the finger
+    return true;
+  }
+
+  private endTouch(event: FederatedPointerEvent): void {
+    const touch = this.touch;
+    const wasPanning = this.isPanning;
+    this.clearTouch();
+    this.endPan();
+    // A drag leaves the preview where the finger lifted; only a still tap acts
+    if (!touch || touch.id !== event.pointerId || touch.longPressed || wasPanning || touch.moved) {
+      return;
+    }
+    // A tap reaches the game as a primary press
+    const coords = this.getCoordinates(event);
+    this.callbacks.onPointerDown.forEach(callback => {
+      callback(coords, event);
+    });
+  }
+
+  private clearTouch(): void {
+    if (this.touch?.timer) {
+      clearTimeout(this.touch.timer);
+    }
+    this.touch = null;
+  }
+
+  private static readonly LONG_PRESS_MS = 550;
+  /** Design pixels a finger may wander and still count as a tap. */
+  private static readonly TAP_SLOP = 14;
 
   private beginPan(event: FederatedPointerEvent): void {
     if (!this.camera) {

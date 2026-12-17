@@ -27,10 +27,11 @@ export const CONTROLS: ReadonlyArray<readonly [string, string]> = [
   ['H', 'Open or close this screen'],
   ['Q / E / R', 'Airstrike / barricade / repair crew'],
   ['Click camp', 'Camp upgrades'],
+  ['Touch', 'Tap to aim, tap again to build; hold to cancel'],
 ];
 
 const PANEL_W = 560;
-const PANEL_H = 562;
+const PANEL_H = 584;
 const SLIDER_W = 300;
 const SLIDER_H = 10;
 
