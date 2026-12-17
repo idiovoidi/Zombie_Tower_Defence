@@ -1,4 +1,4 @@
-import { Container, Graphics, Text, type TextStyleOptions } from 'pixi.js';
+import { Container, Graphics, Rectangle, Text, type TextStyleOptions } from 'pixi.js';
 import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../../config/uiTheme';
 import { cacheStatic } from '../../utils/staticCache';
 import { TextureGenerator } from '../../utils/textureGenerator';
@@ -431,6 +431,20 @@ export class MetalUI {
   }
 
   /**
+   * Grows a button's tap area past its drawn edge (into the gaps around it),
+   * so fingers on small phone screens land on it more easily.
+   */
+  static padHitArea(
+    button: Container,
+    width: number,
+    height: number,
+    padX: number,
+    padY: number
+  ): void {
+    button.hitArea = new Rectangle(-padX, -padY, width + padX * 2, height + padY * 2);
+  }
+
+  /**
    * Compact metal control button (time controls, icon buttons).
    */
   static createControlButton(
@@ -467,6 +481,9 @@ export class MetalUI {
       event.stopPropagation();
       onClick();
     });
+
+    // Only used in the time-control row (6 px gaps): reach halfway into each gap and the rail
+    MetalUI.padHitArea(button, size, size, 3, 6);
 
     return button;
   }

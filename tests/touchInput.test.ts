@@ -82,4 +82,64 @@ describe('touch input', () => {
     expect(t.downs).toEqual([]);
     expect(t.rights).toEqual([]);
   });
+
+  it('two fingers pinch-zoom the map around their midpoint and never tap', () => {
+    const t = makeInput();
+    let zoom = 1;
+    const zooms: Array<[number, number, number]> = [];
+    const pans: Array<[number, number]> = [];
+    t.input.setCamera({
+      getZoom: () => zoom,
+      setZoom: (z: number, ax: number, ay: number) => {
+        zoom = z;
+        zooms.push([z, ax, ay]);
+      },
+      pan: (dx: number, dy: number) => pans.push([dx, dy]),
+      designToWorld: (x: number, y: number) => ({ x, y }),
+    } as never);
+    const finger = (type: string, id: number, x: number) =>
+      t.input['app'].stage.emit(type, {
+        pointerType: 'touch',
+        pointerId: id,
+        button: 0,
+        global: { x, y: 200 },
+        stopPropagation: () => undefined,
+      });
+    finger('pointerdown', 1, 300);
+    finger('pointerdown', 2, 400);
+    finger('pointermove', 2, 500);
+    expect(zooms[zooms.length - 1]?.[0]).toBeCloseTo(2);
+    expect(zooms[zooms.length - 1]?.[1]).toBeCloseTo(400);
+    expect(pans[pans.length - 1]).toEqual([50, 0]);
+    finger('pointerup', 2, 500);
+    finger('pointerup', 1, 300);
+    vi.advanceTimersByTime(600);
+    expect(t.downs).toEqual([]);
+    expect(t.rights).toEqual([]);
+  });
+
+  it('a single tap still works after a pinch ends', () => {
+    const t = makeInput();
+    t.input.setCamera({
+      getZoom: () => 1,
+      setZoom: vi.fn(),
+      pan: vi.fn(),
+      designToWorld: (x: number, y: number) => ({ x, y }),
+    } as never);
+    const finger = (type: string, id: number, x: number) =>
+      t.input['app'].stage.emit(type, {
+        pointerType: 'touch',
+        pointerId: id,
+        button: 0,
+        global: { x, y: 200 },
+        stopPropagation: () => undefined,
+      });
+    finger('pointerdown', 1, 300);
+    finger('pointerdown', 2, 400);
+    finger('pointerup', 1, 300);
+    finger('pointerup', 2, 400);
+    finger('pointerdown', 3, 250);
+    finger('pointerup', 3, 251);
+    expect(t.downs).toEqual([251]);
+  });
 });

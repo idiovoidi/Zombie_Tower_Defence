@@ -19,6 +19,7 @@ import { TimeControlManager } from './managers/TimeControlManager';
 import { parseDayNightSeconds } from './renderers/lighting/dayNightConfig';
 import { lightingManager } from './renderers/lighting/LightingManager';
 import { DebugUtils } from './utils/DebugUtils';
+import { setupMobileShell } from './utils/mobileShell';
 
 function isDevToolsEnabled(): boolean {
   if (import.meta.env.DEV) {
@@ -69,6 +70,7 @@ function requestedDayNightSeconds(): number {
   DebugUtils.setLogLevel(DevConfig.DEBUG.LOG_LEVEL as 'debug' | 'info' | 'warn' | 'error');
   DebugUtils.info('Initializing game...');
 
+  setupMobileShell();
   const { app, pixelArtRenderer, scaleManager } = await createApp();
 
   const gameManager = new GameManager(app);

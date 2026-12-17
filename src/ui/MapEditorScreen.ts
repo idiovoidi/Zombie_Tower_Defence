@@ -528,6 +528,8 @@ export class MapEditorScreen extends UIComponent {
       fontSize: 12,
       onClick,
     });
+    // Rows sit 6 px apart and columns at least 4 px: fill half of each gap for fingers
+    MetalUI.padHitArea(button, w, h, 2, 3);
     button.position.set(x, y);
     parent.addChild(button);
     return button;

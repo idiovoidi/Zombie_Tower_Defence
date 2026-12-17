@@ -53,6 +53,9 @@ export class InputManager {
     timer: ReturnType<typeof setTimeout> | null;
   } | null = null;
   private touchPanAllowed: () => boolean = () => false;
+  /** Fingers on the screen, in design pixels, for two-finger pinch zoom. */
+  private touchPoints = new Map<number, { x: number; y: number }>();
+  private pinch: { startDist: number; startZoom: number; midX: number; midY: number } | null = null;
 
   constructor(app: Application, scaleManager: ScaleManager) {
     this.app = app;
@@ -117,6 +120,11 @@ export class InputManager {
         return;
       }
       if (event.pointerType === 'touch') {
+        this.trackTouchPoint(event);
+        if (this.touchPoints.size >= 2) {
+          this.beginPinch();
+          return;
+        }
         this.beginTouch(event);
         return;
       }
@@ -128,6 +136,13 @@ export class InputManager {
     });
 
     this.app.stage.on('pointermove', (event: FederatedPointerEvent) => {
+      if (event.pointerType === 'touch' && this.touchPoints.has(event.pointerId)) {
+        this.trackTouchPoint(event);
+        if (this.pinch) {
+          this.updatePinch();
+          return;
+        }
+      }
       if (this.isPanning) {
         this.updatePan(event);
         return;
@@ -144,6 +159,14 @@ export class InputManager {
 
     this.app.stage.on('pointerup', (event: FederatedPointerEvent) => {
       if (event.pointerType === 'touch') {
+        this.touchPoints.delete(event.pointerId);
+        if (this.pinch) {
+          // The finger left behind after a pinch never counts as a tap
+          if (this.touchPoints.size < 2) {
+            this.pinch = null;
+          }
+          return;
+        }
         this.endTouch(event);
         return;
       }
@@ -158,7 +181,11 @@ export class InputManager {
       });
     });
 
-    this.app.stage.on('pointerupoutside', (_event: FederatedPointerEvent) => {
+    this.app.stage.on('pointerupoutside', (event: FederatedPointerEvent) => {
+      this.touchPoints.delete(event.pointerId);
+      if (this.touchPoints.size < 2) {
+        this.pinch = null;
+      }
       this.clearTouch();
       if (this.isPanning) {
         this.endPan();
@@ -275,6 +302,53 @@ export class InputManager {
     this.callbacks.onPointerDown.forEach(callback => {
       callback(coords, event);
     });
+  }
+
+  private trackTouchPoint(event: FederatedPointerEvent): void {
+    const design = this.scaleManager.screenToGame(event.global.x, event.global.y);
+    this.touchPoints.set(event.pointerId, { x: design.x, y: design.y });
+  }
+
+  /** Two fingers on the map: zoom by their spread, pan by their midpoint. */
+  private beginPinch(): void {
+    const pair = this.pinchPair();
+    this.clearTouch();
+    this.endPan();
+    if (!this.camera || !pair || !this.isInPlayAreaDesign(pair.midX, pair.midY)) {
+      // Still swallow the gesture so neither finger builds or cancels anything
+      this.pinch = { startDist: 0, startZoom: 1, midX: 0, midY: 0 };
+      return;
+    }
+    this.pinch = {
+      startDist: Math.max(1, pair.dist),
+      startZoom: this.camera.getZoom(),
+      midX: pair.midX,
+      midY: pair.midY,
+    };
+  }
+
+  private updatePinch(): void {
+    const pinch = this.pinch;
+    const pair = this.pinchPair();
+    if (!pinch || !pair || !this.camera || pinch.startDist === 0) {
+      return;
+    }
+    this.camera.pan(pair.midX - pinch.midX, pair.midY - pinch.midY);
+    pinch.midX = pair.midX;
+    pinch.midY = pair.midY;
+    this.camera.setZoom(pinch.startZoom * (pair.dist / pinch.startDist), pair.midX, pair.midY);
+  }
+
+  private pinchPair(): { dist: number; midX: number; midY: number } | null {
+    const [a, b] = [...this.touchPoints.values()];
+    if (!a || !b) {
+      return null;
+    }
+    return {
+      dist: Math.hypot(b.x - a.x, b.y - a.y),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+    };
   }
 
   private clearTouch(): void {
