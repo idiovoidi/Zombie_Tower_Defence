@@ -6,6 +6,7 @@ import { customMapStore, syncCustomMapsToManagers } from '../customMaps';
 import { type CustomMapDocument, customLevelId, customMapKey } from '../customMaps/types';
 import type { GameManager } from '../managers/GameManager';
 import type { TimeControlManager } from '../managers/TimeControlManager';
+import { AbilityBar } from '../ui/AbilityBar';
 import { BottomBar } from '../ui/BottomBar';
 import { CampUpgradePanel } from '../ui/CampUpgradePanel';
 import { DebugInfoPanel } from '../ui/DebugInfoPanel';
@@ -29,12 +30,27 @@ import { DebugUtils } from '../utils/DebugUtils';
 import { GameEvents } from '../utils/EventBus';
 import { VisualEffects } from '../utils/VisualEffects';
 
+/** Picking a call-in drops any tower being placed (one thing follows the mouse at a time). */
+export function cancelPlacementForAbility(
+  gameManager: GameManager,
+  towerShop: TowerShop,
+  timeControlManager: TimeControlManager
+): void {
+  const placementManager = gameManager.getTowerPlacementManager();
+  if (placementManager.isInPlacementMode()) {
+    placementManager.cancelPlacement();
+    towerShop.clearSelection();
+    timeControlManager.endPlacement();
+  }
+}
+
 export interface UIContext {
   /** Opens the settings and controls screen (pausing the game while it is open). */
   openSettings: () => void;
   uiManager: UIManager;
   bottomBar: BottomBar;
   towerShop: TowerShop;
+  abilityBar: AbilityBar;
   towerInfoPanel: TowerInfoPanel;
   campUpgradePanel: CampUpgradePanel;
   moneyAnimation: MoneyAnimation;
@@ -122,6 +138,13 @@ export function createUI(
   const towerShop = new TowerShop(towerManager);
   towerShop.position.set(screenWidth - shopWidth, 0);
   uiManager.registerComponent('towerShop', towerShop);
+
+  // Call-in abilities sit under the tower buttons, so they show and hide with the shop
+  const abilityBar = new AbilityBar(gameManager.getAbilityManager(), () =>
+    cancelPlacementForAbility(gameManager, towerShop, timeControlManager)
+  );
+  abilityBar.position.set(8, 688);
+  towerShop.addChild(abilityBar);
 
   // Placed in the play area when a tower is selected (see TowerInfoPanel.placementFor)
   const towerInfoPanel = new TowerInfoPanel(towerManager);
@@ -451,6 +474,7 @@ export function createUI(
     uiManager,
     bottomBar,
     towerShop,
+    abilityBar,
     towerInfoPanel,
     campUpgradePanel,
     moneyAnimation,

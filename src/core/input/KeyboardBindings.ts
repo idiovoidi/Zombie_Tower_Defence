@@ -1,3 +1,4 @@
+import { ABILITIES, ABILITY_ORDER } from '../../config/abilityConfig';
 import { GameConfig } from '../../config/gameConfig';
 import type { GameManager } from '../../managers/GameManager';
 import type { InputManager } from '../../managers/InputManager';
@@ -5,6 +6,7 @@ import { type TimeControlManager, TimeSpeed } from '../../managers/TimeControlMa
 import type { BottomBar } from '../../ui/BottomBar';
 import type { TowerShop } from '../../ui/TowerShop';
 import { DebugUtils } from '../../utils/DebugUtils';
+import { cancelPlacementForAbility } from '../UISetup';
 
 /** Shift+1..4 set game speed (plain 1-7 pick towers). Uses event.code so it works on any layout. */
 const SPEED_KEYS: Record<string, TimeSpeed> = {
@@ -123,12 +125,28 @@ export function bindKeyboardInput(
       return;
     }
 
+    // Call-ins: Q airstrike, E barricade, R repair crew
+    const abilities = gameManager.getAbilityManager();
+    const abilityId = plainKey
+      ? ABILITY_ORDER.find(id => ABILITIES[id].hotkey === key.toLowerCase())
+      : undefined;
+    if (abilityId && isPlaying) {
+      cancelPlacementForAbility(gameManager, towerShop, timeControlManager);
+      abilities.trigger(abilityId);
+      return;
+    }
+
     import('../../config/hotkeyConfig').then(({ getTowerTypeFromKey, GAME_HOTKEYS }) => {
       if (isPlaying && trySelectTowerFromHotkey(key, gameManager, towerShop, getTowerTypeFromKey)) {
+        abilities.cancel();
         return;
       }
 
       if (key === GAME_HOTKEYS['ESCAPE'].key || key === 'Escape') {
+        if (abilities.isArmed()) {
+          abilities.cancel();
+          return;
+        }
         // Escape cancels placement first, then clears a selected tower; otherwise it pauses / resumes
         if (cancelTowerPlacement(gameManager, towerShop, timeControlManager)) {
           return;

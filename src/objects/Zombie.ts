@@ -58,6 +58,8 @@ export class Zombie extends GameObject {
   protected speedBonus = 0;
   private isSlowed = false; // Track if zombie is currently slowed
   private currentSlowPercent = 0; // Current slow percentage applied
+  /** Slow from a call-in barricade, separate from sludge so neither clears the other. */
+  private abilitySlow = 0;
   private renderer: IZombieRenderer | null = null; // Modular renderer
   private lastDamageSource = 'unknown'; // Track tower type that dealt damage
   private lastDamageSourcePosition: { x: number; y: number } | null = null; // Position of last damage source
@@ -112,6 +114,7 @@ export class Zombie extends GameObject {
     this.lastDamageSourcePosition = null;
     this.isSlowed = false;
     this.currentSlowPercent = 0;
+    this.abilitySlow = 0;
     this.knockback.reset();
     this.lane.reset(getLaneSpread(this.type));
     this.hasLightCast = false;
@@ -220,7 +223,7 @@ export class Zombie extends GameObject {
 
   /** Recompute speed from base, variation, sludge slow, limb penalties, and bonuses. */
   protected recalculateSpeed(): void {
-    const slowFactor = this.isSlowed ? 1 - this.currentSlowPercent : 1;
+    const slowFactor = (this.isSlowed ? 1 - this.currentSlowPercent : 1) * (1 - this.abilitySlow);
     const limbMult = this.limbState ? this.limbState.getSpeedMultiplier(this.getHealthRatio()) : 1;
     this.speed = this.baseSpeed * this.speedVariation * slowFactor * limbMult + this.speedBonus;
   }
@@ -709,6 +712,15 @@ export class Zombie extends GameObject {
     if (!this.isSlowed || slowPercent > this.currentSlowPercent) {
       this.isSlowed = true;
       this.currentSlowPercent = slowPercent;
+      this.recalculateSpeed();
+    }
+  }
+
+  /** Barricade slow (0 = none). Multiplies with sludge. */
+  public setAbilitySlow(slow: number): void {
+    const next = Math.max(0, Math.min(0.95, slow));
+    if (next !== this.abilitySlow) {
+      this.abilitySlow = next;
       this.recalculateSpeed();
     }
   }

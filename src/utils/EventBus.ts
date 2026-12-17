@@ -41,6 +41,7 @@ export const GameEvents = {
   TOWER_DAMAGED: 'combat:tower:damaged',
   TOWER_SMASHED: 'combat:tower:smashed',
   TOWER_REPAIRED: 'combat:tower:repaired',
+  ABILITY_USED: 'combat:ability:used',
   DAMAGE_DEALT: 'combat:damage:dealt',
 
   // Combat visualization
@@ -105,6 +106,7 @@ export type GameEventPayloadMap = {
     wrecked: boolean;
   };
   [GameEvents.TOWER_REPAIRED]: { type: string; cost: number };
+  [GameEvents.ABILITY_USED]: { id: string; cost: number };
   [GameEvents.DAMAGE_DEALT]: {
     damage: number;
     towerType: string;

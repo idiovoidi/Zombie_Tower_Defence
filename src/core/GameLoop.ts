@@ -65,6 +65,9 @@ export function startGameLoop(
 
     ui.moneyAnimation.update(deltaTime);
     ui.uiManager.update(deltaTime / 1000);
+    if (ui.towerShop.visible) {
+      ui.abilityBar.refresh();
+    }
 
     // HUD / BottomBar / shop affordability refresh on EventBus (see bindGameHudEvents)
 

@@ -25,11 +25,12 @@ export const CONTROLS: ReadonlyArray<readonly [string, string]> = [
   ['Shift + 1 - 4', 'Speed 0.5x / 1x / 2x / 4x'],
   ['V', 'Sound on / off'],
   ['H', 'Open or close this screen'],
+  ['Q / E / R', 'Airstrike / barricade / repair crew'],
   ['Click camp', 'Camp upgrades'],
 ];
 
 const PANEL_W = 560;
-const PANEL_H = 540;
+const PANEL_H = 562;
 const SLIDER_W = 300;
 const SLIDER_H = 10;
 

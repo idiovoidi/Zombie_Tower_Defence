@@ -35,6 +35,13 @@ export function bindPointerInput(
       return;
     }
 
+    // An armed call-in (airstrike / barricade) lands where the player clicks
+    const abilities = gameManager.getAbilityManager();
+    if (abilities.isArmed()) {
+      abilities.useAt(coords.game.x, coords.game.y);
+      return;
+    }
+
     const placementManager = gameManager.getTowerPlacementManager();
 
     if (!placementManager.isInPlacementMode()) {
@@ -69,6 +76,14 @@ export function bindPointerInput(
       return;
     }
 
+    const abilities = gameManager.getAbilityManager();
+    if (abilities.isArmed()) {
+      if (inputManager.isOverMapView(coords)) {
+        abilities.aimAt(coords.game.x, coords.game.y);
+      }
+      return;
+    }
+
     const placementManager = gameManager.getTowerPlacementManager();
     if (placementManager.isInPlacementMode() && inputManager.isOverMapView(coords)) {
       placementManager.updateGhostPosition(coords.game.x, coords.game.y);
@@ -76,6 +91,11 @@ export function bindPointerInput(
   });
 
   inputManager.onRightClick(() => {
+    const abilities = gameManager.getAbilityManager();
+    if (abilities.isArmed()) {
+      abilities.cancel();
+      return;
+    }
     const placementManager = gameManager.getTowerPlacementManager();
     if (!placementManager.isInPlacementMode()) {
       return;

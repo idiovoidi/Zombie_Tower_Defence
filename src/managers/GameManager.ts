@@ -8,6 +8,7 @@ import { type CustomMapDocument, registerCustomMap } from '../customMaps';
 import { preferredTargetMode, type Tower } from '../objects/Tower';
 import type { ITower } from '../objects/Tower.interface';
 import type { Zombie } from '../objects/Zombie';
+import { PixiAbilityVisuals } from '../renderers/effects/AbilityVisuals';
 import { AmbientTintOverlay } from '../renderers/effects/AmbientTintOverlay';
 import { EffectManager } from '../renderers/effects/EffectManager';
 import type { SludgePoolEffect } from '../renderers/effects/SludgePoolEffect';
@@ -26,6 +27,7 @@ import { ResourceCleanupManager } from '../utils/ResourceCleanupManager';
 import { TowerRangeVisualizer } from '../utils/TowerRangeVisualizer';
 import { VisualEffects } from '../utils/VisualEffects';
 import { ZombieStats } from '../utils/ZombieStats';
+import { AbilityManager } from './AbilityManager';
 import { AnalyticsState } from './AnalyticsState';
 import { SoundManager } from './audio/SoundManager';
 import { CAMP_UPGRADE_EFFECTS, CampUpgradeManager } from './CampUpgradeManager';
@@ -69,6 +71,8 @@ export class GameManager {
   private readonly rangeVisualizer: TowerRangeVisualizer;
 
   private levelState!: LevelState;
+  private abilityManager!: AbilityManager;
+  private abilityVisuals!: PixiAbilityVisuals;
   private economyState!: EconomyState;
   private analyticsState!: AnalyticsState;
 
@@ -192,8 +196,31 @@ export class GameManager {
     this.waveManager.reset(this.getStartingWave());
 
     this.initializeStateObjects();
+    this.createAbilities();
     this.setupEventListeners();
     this.setupTowerPlacementCallbacks();
+  }
+
+  /** Call-in abilities (airstrike, barricade, repair crew) bought with cash. */
+  private createAbilities(): void {
+    this.abilityVisuals = new PixiAbilityVisuals(
+      this.effectManager.getContainer(),
+      this.gameContainer
+    );
+    this.abilityManager = new AbilityManager({
+      canAfford: amount => this.economyState.canAfford(amount),
+      spend: amount => this.spendMoney(amount),
+      zombiesNear: (x, y, radius) =>
+        this.towerCombatManager.queryZombiesInRadiusWithDistance(x, y, radius),
+      towers: () => this.towerPlacementManager.getPlacedTowers(),
+      toughness: () => 1 + ZombieStats.getWaveHealthGrowth() * Math.max(0, this.getWave() - 1),
+      visuals: this.abilityVisuals,
+      onUsed: (id, cost) => this.eventBus.emit(GameEvents.ABILITY_USED, { id, cost }),
+    });
+  }
+
+  public getAbilityManager(): AbilityManager {
+    return this.abilityManager;
   }
 
   /** Single source of truth for session start wave (WaveManager owns the counter). */
@@ -297,6 +324,8 @@ export class GameManager {
 
     this.score = 0;
     this.waveManager.reset(this.getStartingWave());
+    this.abilityManager.reset();
+    this.abilityVisuals.clear();
   }
 
   /** Shared end-of-setup: enter PLAYING, start tracking, seed towers, kick off wave 1. */
@@ -810,6 +839,10 @@ export class GameManager {
       this.currentState === GameConfig.GAME_STATES.WAVE_COMPLETE
     );
     PerformanceMonitor.endMeasure('levelState');
+
+    // Call-in abilities: cooldowns, bombs in flight, barricades (game time, also between waves)
+    this.abilityManager.update(deltaTime);
+    this.abilityVisuals.update(deltaTime);
 
     // Tanks and bosses smash towers they pass
     if (isPlaying) {
