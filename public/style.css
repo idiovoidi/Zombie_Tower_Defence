@@ -30,6 +30,7 @@ body {
   height: auto;
   object-fit: contain;
   image-rendering: pixelated; /* Keeps pixel art crisp */
+  touch-action: none; /* drags (map creator, camera pan) never scroll or zoom the page */
 }
 
 /* The game fills the window; never show page scrollbars */

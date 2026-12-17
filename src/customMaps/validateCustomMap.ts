@@ -2,6 +2,7 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: Record<string, unknown> requires bracket access under tsc
 
 import { GameConfig } from '../config/gameConfig';
+import { type PathGraph, resolveRandomPath } from '../path/pathGraph';
 import {
   CUSTOM_MAP_MIN_WAYPOINTS,
   CUSTOM_MAP_SCHEMA_VERSION,
@@ -53,6 +54,149 @@ function validateZombieGroup(group: unknown, wave: number, index: number): strin
   }
 
   return errors;
+}
+
+const MAX_GRAPH_NODES = 200;
+const MAX_DECORATIONS = 300;
+const DECORATION_TYPES = new Set(['tree', 'pond']);
+
+/** Collect node ids, or return an error when a node is malformed. */
+function readGraphNodes(
+  nodes: unknown[],
+  width: number,
+  height: number,
+  errors: string[]
+): Set<string> | null {
+  const ids = new Set<string>();
+  for (const node of nodes) {
+    const rec = isRecord(node) ? node : {};
+    const id = asString(rec['id']);
+    const x = asNumber(rec['x']);
+    const y = asNumber(rec['y']);
+    if (!id || x === undefined || y === undefined || ids.has(id)) {
+      errors.push('map.graph nodes need a unique id and numeric x,y');
+      return null;
+    }
+    if (x < 0 || y < 0 || x > width || y > height) {
+      errors.push(`Road point ${id} is out of bounds`);
+    }
+    ids.add(id);
+  }
+  return ids;
+}
+
+function edgesJoinNodes(edges: unknown[], ids: Set<string>): boolean {
+  return edges.every(edge => {
+    const rec = isRecord(edge) ? edge : {};
+    const from = asString(rec['from']);
+    const to = asString(rec['to']);
+    return !!from && !!to && ids.has(from) && ids.has(to);
+  });
+}
+
+/** True when following roads forward can come back to the same point. */
+function hasLoop(edges: { from: string; to: string }[]): boolean {
+  const outs = new Map<string, string[]>();
+  for (const e of edges) {
+    outs.set(e.from, [...(outs.get(e.from) ?? []), e.to]);
+  }
+  const state = new Map<string, 1 | 2>(); // 1 = on the current walk, 2 = done
+  const visit = (id: string): boolean => {
+    if (state.get(id) === 1) {
+      return true;
+    }
+    if (state.get(id) === 2) {
+      return false;
+    }
+    state.set(id, 1);
+    const looped = (outs.get(id) ?? []).some(visit);
+    state.set(id, 2);
+    return looped;
+  };
+  return [...outs.keys()].some(visit);
+}
+
+function validateGraph(graph: unknown, width: number, height: number, errors: string[]): void {
+  if (!isRecord(graph)) {
+    errors.push('map.graph must be an object');
+    return;
+  }
+  const nodes = graph['nodes'];
+  const edges = graph['edges'];
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) {
+    errors.push('map.graph needs nodes and edges arrays');
+    return;
+  }
+  if (nodes.length > MAX_GRAPH_NODES || edges.length > MAX_GRAPH_NODES * 2) {
+    errors.push(`map.graph is too big (max ${MAX_GRAPH_NODES} points)`);
+    return;
+  }
+  const ids = readGraphNodes(nodes, width, height, errors);
+  if (!ids) {
+    return;
+  }
+  if (!edgesJoinNodes(edges, ids)) {
+    errors.push('map.graph edges must join existing points');
+    return;
+  }
+  const spawnId = asString(graph['spawnId']);
+  const endId = asString(graph['endId']);
+  if (!spawnId || !endId || !ids.has(spawnId) || !ids.has(endId)) {
+    errors.push('map.graph needs a spawn and a camp point');
+    return;
+  }
+  if (
+    hasLoop(edges as { from: string; to: string }[]) ||
+    resolveRandomPath(graph as unknown as PathGraph, () => 0).length === 0
+  ) {
+    errors.push('map.graph road must lead from spawn to camp without loops');
+  }
+}
+
+function decorationError(deco: unknown): string | null {
+  const rec = isRecord(deco) ? deco : {};
+  const type = asString(rec['type']);
+  const size = asNumber(rec['size']);
+  if (!type || !DECORATION_TYPES.has(type)) {
+    return 'Scenery must be a tree or pond';
+  }
+  if (asNumber(rec['x']) === undefined || asNumber(rec['y']) === undefined) {
+    return 'Scenery needs numeric x,y';
+  }
+  if (size === undefined || size < 8 || size > 80) {
+    return 'Scenery size must be between 8 and 80';
+  }
+  return null;
+}
+
+function validateDecorations(decorations: unknown, errors: string[]): void {
+  if (!Array.isArray(decorations)) {
+    errors.push('map.decorations must be an array');
+    return;
+  }
+  if (decorations.length > MAX_DECORATIONS) {
+    errors.push(`Too much scenery (max ${MAX_DECORATIONS})`);
+    return;
+  }
+  const firstError = decorations.map(decorationError).find(e => e !== null);
+  if (firstError) {
+    errors.push(firstError);
+  }
+}
+
+/** Optional branching road and scenery (added after schema v1 shipped; both optional). */
+function validateMapExtras(
+  map: Record<string, unknown>,
+  width: number,
+  height: number,
+  errors: string[]
+): void {
+  if (map['graph'] !== undefined) {
+    validateGraph(map['graph'], width, height, errors);
+  }
+  if (map['decorations'] !== undefined) {
+    validateDecorations(map['decorations'], errors);
+  }
 }
 
 const MIN_CELL_SIZE = 8;
@@ -107,6 +251,8 @@ function validateMapSection(map: unknown, errors: string[]): void {
       errors.push(`Waypoint ${i + 1} is out of bounds`);
     }
   });
+
+  validateMapExtras(map, boundW, boundH, errors);
 
   const first = waypoints[0];
   if (isRecord(first)) {

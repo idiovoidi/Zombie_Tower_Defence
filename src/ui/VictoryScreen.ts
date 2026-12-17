@@ -1,4 +1,4 @@
-import { Text } from 'pixi.js';
+import { type Container, Text } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
 import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../config/uiTheme';
 import { starText } from '../managers/CampaignProgress';
@@ -25,6 +25,10 @@ export class VictoryScreen extends UIComponent {
   private unlockText: Text;
   private onLevelSelectCallback: (() => void) | null = null;
   private onMainMenuCallback: (() => void) | null = null;
+  private onEditMapCallback: (() => void) | null = null;
+  private fullMenuButton: Container;
+  private halfMenuButton: Container;
+  private editMapButton: Container;
 
   constructor() {
     super();
@@ -107,6 +111,32 @@ export class VictoryScreen extends UIComponent {
     });
     menuButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 320);
     panel.addChild(menuButton);
+    this.fullMenuButton = menuButton;
+
+    // Custom maps: Main Menu and Edit Map share the row
+    const halfW = (UI_LAYOUT.BUTTON_WIDTH - 8) / 2;
+    const rowX = (panelW - UI_LAYOUT.BUTTON_WIDTH) / 2;
+    this.halfMenuButton = MetalUI.createMetalButton({
+      label: 'MAIN MENU',
+      variant: 'neutral',
+      width: halfW,
+      height: UI_LAYOUT.BUTTON_HEIGHT,
+      fontSize: 15,
+      onClick: () => this.onMainMenuCallback?.(),
+    });
+    this.halfMenuButton.position.set(rowX, 320);
+    panel.addChild(this.halfMenuButton);
+    this.editMapButton = MetalUI.createMetalButton({
+      label: 'EDIT MAP',
+      variant: 'ready',
+      width: halfW,
+      height: UI_LAYOUT.BUTTON_HEIGHT,
+      fontSize: 15,
+      onClick: () => this.onEditMapCallback?.(),
+    });
+    this.editMapButton.position.set(rowX + halfW + 8, 320);
+    panel.addChild(this.editMapButton);
+    this.setEditMapVisible(false);
 
     const footer = new Text({
       text: 'THE DEAD REST - FOR NOW',
@@ -146,5 +176,16 @@ export class VictoryScreen extends UIComponent {
 
   public setMainMenuCallback(callback: () => void): void {
     this.onMainMenuCallback = callback;
+  }
+
+  /** Show Edit Map next to Main Menu (after playing a custom map). */
+  public setEditMapVisible(visible: boolean): void {
+    this.fullMenuButton.visible = !visible;
+    this.halfMenuButton.visible = visible;
+    this.editMapButton.visible = visible;
+  }
+
+  public setEditMapCallback(callback: () => void): void {
+    this.onEditMapCallback = callback;
   }
 }

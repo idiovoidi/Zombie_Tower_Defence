@@ -267,9 +267,13 @@ export function createUI(
     VisualEffects.createDamageFlash(app.stage, GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT);
   });
 
+  const isPlayingCustomMap = (): boolean =>
+    gameManager.getCurrentLevel()?.id.startsWith('custom_') ?? false;
+
   eventBus.on(GameEvents.GAME_OVER, data => {
     waveBanner.dismiss();
     settingsPanel.close();
+    gameOverScreen.setEditMapVisible(isPlayingCustomMap());
     gameOverScreen.showGameOver(data.score, data);
     uiManager.setState(GameConfig.GAME_STATES.GAME_OVER);
   });
@@ -278,6 +282,7 @@ export function createUI(
     waveBanner.dismiss();
     settingsPanel.close();
     const levelManager = gameManager.getLevelManager();
+    victoryScreen.setEditMapVisible(isPlayingCustomMap());
     victoryScreen.showVictory({
       score: data.score,
       wave: data.wave,
@@ -399,7 +404,9 @@ export function createUI(
         ? mainMenu.handleKey(event.key)
         : state === GameConfig.GAME_STATES.LEVEL_SELECT
           ? levelSelectMenu.handleKey(event.key)
-          : false;
+          : state === GameConfig.GAME_STATES.MAP_EDITOR
+            ? mapEditorScreen.handleKey(event.key)
+            : false;
     if (used) {
       event.preventDefault();
     }
@@ -430,6 +437,21 @@ export function createUI(
       pushHudAfterPlayStart();
     }
   });
+
+  // After playing a custom map, jump straight back into the creator to tweak it
+  const editCurrentCustomMap = (): void => {
+    const level = gameManager.getCurrentLevel();
+    const doc = level?.id.startsWith('custom_')
+      ? customMapStore.get(level.id.slice('custom_'.length))
+      : undefined;
+    if (doc) {
+      mapEditorReturnState = GameConfig.GAME_STATES.MAIN_MENU;
+      uiManager.setState(GameConfig.GAME_STATES.MAP_EDITOR);
+      mapEditorScreen.loadDocument(doc);
+    }
+  };
+  gameOverScreen.setEditMapCallback(editCurrentCustomMap);
+  victoryScreen.setEditMapCallback(editCurrentCustomMap);
 
   gameOverScreen.setMainMenuCallback(() => {
     DebugUtils.debug('Returning to main menu from game over');

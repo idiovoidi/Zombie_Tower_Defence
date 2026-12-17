@@ -18,13 +18,25 @@ export interface RegisterCustomMapOptions {
 
 function buildMapData(doc: CustomMapDocument, mapName: string): MapData {
   const waypoints = doc.map.waypoints.map(wp => ({ x: wp.x, y: wp.y }));
-  return {
+  const graph = doc.map.graph;
+  const data: MapData = {
     name: mapName,
     width: doc.map.width,
     height: doc.map.height,
     waypoints,
-    pathGraph: pathGraphFromWaypoints(waypoints),
+    pathGraph: graph
+      ? {
+          nodes: graph.nodes.map(n => ({ ...n })),
+          edges: graph.edges.map(e => ({ ...e })),
+          spawnId: graph.spawnId,
+          endId: graph.endId,
+        }
+      : pathGraphFromWaypoints(waypoints),
   };
+  if (doc.map.decorations && doc.map.decorations.length > 0) {
+    data.decorations = doc.map.decorations.map(d => ({ ...d }));
+  }
+  return data;
 }
 
 function buildLevelData(doc: CustomMapDocument, levelId: string, mapName: string): LevelData {

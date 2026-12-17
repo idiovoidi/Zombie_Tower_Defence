@@ -11,11 +11,44 @@ export const CUSTOM_MAP_SPAWN_MAX_X = 96;
 
 export type CustomMapDifficulty = 'Easy' | 'Normal' | 'Hard' | 'Nightmare';
 
+export interface CustomPathNode {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface CustomPathEdge {
+  from: string;
+  to: string;
+}
+
+/** Branching road: one spawn (no roads in), one camp (no roads out). */
+export interface CustomPathGraph {
+  nodes: CustomPathNode[];
+  edges: CustomPathEdge[];
+  spawnId: string;
+  endId: string;
+}
+
+export type CustomDecorationType = 'tree' | 'pond';
+
+export interface CustomDecoration {
+  type: CustomDecorationType;
+  x: number;
+  y: number;
+  size: number;
+}
+
 interface CustomMapPayload {
   width: number;
   height: number;
   cellSize: number;
+  /** Main route (first branch at every fork). Always present for older readers. */
   waypoints: Waypoint[];
+  /** Optional branching road. When missing, the road is the waypoint line. */
+  graph?: CustomPathGraph;
+  /** Optional hand-placed scenery. When present, random trees and ponds are skipped. */
+  decorations?: CustomDecoration[];
 }
 
 interface CustomLevelPayload {

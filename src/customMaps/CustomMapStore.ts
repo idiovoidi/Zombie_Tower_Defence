@@ -3,6 +3,25 @@ import { type CustomMapDocument, createEmptyCustomMapDocument } from './types';
 import { assertValidCustomMap, validateCustomMap } from './validateCustomMap';
 
 const STORAGE_KEY = 'ztd_custom_maps_v1';
+const SHARE_PREFIX = 'ZTD1-';
+/** Share codes past this length are refused (a map is a few KB at most). */
+const MAX_SHARE_CODE_LENGTH = 200_000;
+
+function toBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(code: string): string {
+  const b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+  const binary = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+  const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -62,6 +81,30 @@ export class CustomMapStore {
   public serialize(doc: CustomMapDocument): string {
     assertValidCustomMap(doc);
     return `${JSON.stringify(doc, null, 2)}\n`;
+  }
+
+  /** Short text code for sharing a map in a message (no file needed). */
+  public toShareCode(doc: CustomMapDocument): string {
+    assertValidCustomMap(doc);
+    return SHARE_PREFIX + toBase64Url(JSON.stringify(doc));
+  }
+
+  /** Read a share code (or pasted JSON) and save it as a new map. */
+  public importFromShareCode(code: string): CustomMapDocument {
+    const trimmed = code.trim().replace(/\s+/g, '');
+    if (trimmed.startsWith('{')) {
+      return this.importFromJson(code, { newId: true });
+    }
+    if (!trimmed.startsWith(SHARE_PREFIX) || trimmed.length > MAX_SHARE_CODE_LENGTH) {
+      throw new Error('That is not a map code');
+    }
+    let json: string;
+    try {
+      json = fromBase64Url(trimmed.slice(SHARE_PREFIX.length));
+    } catch {
+      throw new Error('Map code is damaged');
+    }
+    return this.importFromJson(json, { newId: true });
   }
 
   public parse(json: string): CustomMapDocument {

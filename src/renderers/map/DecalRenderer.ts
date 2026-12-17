@@ -67,14 +67,14 @@ export class DecalRenderer {
       hashString(mapData.name) ^ (mapData.width * 31 + mapData.height)
     );
 
-    this.placeTrees(mapData, rand);
-    this.placePonds(mapData, rand);
-    this.placeBirds(rand);
-
-    // Prefer authored decorations when present
+    // Hand-placed scenery (custom maps) replaces the random trees and ponds
     if (mapData.decorations?.length) {
       this.applyAuthoredDecorations(mapData);
+    } else {
+      this.placeTrees(mapData, rand);
+      this.placePonds(mapData, rand);
     }
+    this.placeBirds(rand);
   }
 
   public update(deltaTime: number): void {
