@@ -210,6 +210,17 @@ export class LevelManager {
         this.unlockedLevels.add(id);
       }
     }
+    // Work unlocks out from wins too, so levels added after a save was made (or saves from
+    // before unlocks were stored) open as soon as the level before them is cleared.
+    for (const level of this.levels.values()) {
+      const previous = level.unlockConditions?.previousLevel;
+      if (
+        this.progress.isCompleted(level.id) ||
+        (previous && this.progress.isCompleted(previous))
+      ) {
+        this.unlockedLevels.add(level.id);
+      }
+    }
 
     if (DebugConstants.ENABLED && DebugConstants.UNLOCK_ALL_LEVELS) {
       for (const id of this.levels.keys()) {

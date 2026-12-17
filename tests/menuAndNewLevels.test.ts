@@ -113,3 +113,16 @@ describe('level card text', () => {
     ).toBe('1/1 CLEARED  ·  ★ 3/3');
   });
 });
+
+describe('unlocks from older saves', () => {
+  test('a cleared level opens the next one, including levels added later', () => {
+    const progress = new CampaignProgress(memoryStorage());
+    progress.markCompleted('level1');
+    progress.markCompleted('level7');
+    const levels = new LevelManager(new MapManager(), progress);
+    expect(levels.isLevelUnlocked('level2')).toBe(true);
+    expect(levels.isLevelUnlocked('level7')).toBe(true);
+    expect(levels.isLevelUnlocked('level9')).toBe(true);
+    expect(levels.isLevelUnlocked('level3')).toBe(false);
+  });
+});
