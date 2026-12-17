@@ -1,9 +1,12 @@
+import { starText } from '../managers/CampaignProgress';
 import type { LevelData } from '../managers/LevelManager';
 
 /** Optional campaign progress used to annotate level cards. */
 export interface LevelProgressInfo {
   isCompleted(levelId: string): boolean;
   bestWave(levelId: string): number;
+  /** Best 1-3 star rating; 0 or omitted when unknown. */
+  stars?(levelId: string): number;
   /** Defaults to unlocked when omitted. */
   isUnlocked?(levelId: string): boolean;
 }
@@ -21,7 +24,8 @@ export function describeCampaignLevel(level: LevelData, progress?: LevelProgress
   if (progress?.isUnlocked && !progress.isUnlocked(level.id)) {
     lines.push('LOCKED');
   } else if (progress?.isCompleted(level.id)) {
-    lines.push('CLEARED');
+    const stars = progress.stars?.(level.id) ?? 0;
+    lines.push(stars > 0 ? `${starText(stars)} CLEARED` : 'CLEARED');
   } else {
     const best = progress?.bestWave(level.id) ?? 0;
     if (best > 0) {

@@ -1,6 +1,7 @@
 import { Text } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
 import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../config/uiTheme';
+import { starText } from '../managers/CampaignProgress';
 import { MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
@@ -8,12 +9,17 @@ export interface VictorySummary {
   score: number;
   wave: number;
   livesRemaining: number;
+  /** 1-3 stars for lives kept. */
+  stars?: number;
+  /** True when this beat the level's previous star rating. */
+  newBestStars?: boolean;
   /** Display names of levels unlocked by this win. */
   unlockedLevelNames: string[];
 }
 
 /** Shown when the final wave of a level is cleared. */
 export class VictoryScreen extends UIComponent {
+  private starsText: Text;
   private scoreText: Text;
   private detailText: Text;
   private unlockText: Text;
@@ -49,22 +55,35 @@ export class VictoryScreen extends UIComponent {
       strokeWidth: 4,
     });
     title.anchor.set(0.5);
-    title.position.set(panelW / 2, 115);
+    title.position.set(panelW / 2, 98);
     panel.addChild(title);
+
+    this.starsText = new Text({
+      text: '',
+      style: {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: 34,
+        fill: UI_COLORS.WARNING,
+        letterSpacing: 6,
+      },
+    });
+    this.starsText.anchor.set(0.5);
+    this.starsText.position.set(panelW / 2, 140);
+    panel.addChild(this.starsText);
 
     this.scoreText = MetalUI.createMonoText('SCORE: 0', 24, UI_COLORS.WARNING);
     this.scoreText.anchor.set(0.5);
-    this.scoreText.position.set(panelW / 2, 160);
+    this.scoreText.position.set(panelW / 2, 178);
     panel.addChild(this.scoreText);
 
     this.detailText = MetalUI.createMonoText('', 14, UI_COLORS.TEXT_DIM);
     this.detailText.anchor.set(0.5);
-    this.detailText.position.set(panelW / 2, 192);
+    this.detailText.position.set(panelW / 2, 205);
     panel.addChild(this.detailText);
 
     this.unlockText = MetalUI.createMonoText('', 13, UI_COLORS.READY);
     this.unlockText.anchor.set(0.5);
-    this.unlockText.position.set(panelW / 2, 222);
+    this.unlockText.position.set(panelW / 2, 230);
     panel.addChild(this.unlockText);
 
     const levelsButton = MetalUI.createMetalButton({
@@ -110,8 +129,10 @@ export class VictoryScreen extends UIComponent {
   }
 
   public showVictory(summary: VictorySummary): void {
+    this.starsText.text = summary.stars ? starText(summary.stars) : '';
     this.scoreText.text = `SCORE: ${summary.score}`;
-    this.detailText.text = `WAVE ${summary.wave}  ·  ${summary.livesRemaining} SURVIVORS`;
+    const best = summary.newBestStars ? '  ·  NEW BEST' : '';
+    this.detailText.text = `WAVE ${summary.wave}  ·  ${summary.livesRemaining} SURVIVORS${best}`;
     this.unlockText.text =
       summary.unlockedLevelNames.length > 0
         ? `NEW SECTOR UNLOCKED: ${summary.unlockedLevelNames.join(', ').toUpperCase()}`

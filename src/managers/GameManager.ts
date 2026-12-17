@@ -30,6 +30,7 @@ import { ZombieStats } from '../utils/ZombieStats';
 import { AbilityManager } from './AbilityManager';
 import { AnalyticsState } from './AnalyticsState';
 import { SoundManager } from './audio/SoundManager';
+import { starsForWin } from './CampaignProgress';
 import { CAMP_UPGRADE_EFFECTS, CampUpgradeManager } from './CampUpgradeManager';
 import { EconomyState } from './EconomyState';
 import { trackFrameTelemetry } from './FrameTelemetry';
@@ -563,10 +564,13 @@ export class GameManager {
     const finalScore = wave * 1000 + this.getMoney() + this.lives * 10;
     this.score = finalScore;
 
+    const stars = starsForWin(this.lives, this.startingLives);
     let unlockedLevelIds: string[] = [];
+    let newBestStars = false;
     if (level) {
       unlockedLevelIds = this.levelManager.markCompleted(level.id);
       this.levelManager.recordBestWave(level.id, wave);
+      newBestStars = this.levelManager.recordStars(level.id, stars);
     }
 
     this.eventBus.emit(GameEvents.GAME_VICTORY, {
@@ -575,6 +579,8 @@ export class GameManager {
       score: finalScore,
       livesRemaining: this.lives,
       unlockedLevelIds,
+      stars,
+      newBestStars,
     });
 
     if (this.analyticsState.isBalanceTrackingEnabled()) {

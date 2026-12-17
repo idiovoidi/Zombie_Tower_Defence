@@ -11,12 +11,30 @@ export interface CampaignProgressData {
   completed: string[];
   /** Highest wave reached per level id. */
   bestWave: Record<string, number>;
+  /** Best star rating (1-3) per level id. */
+  stars: Record<string, number>;
+}
+
+/**
+ * Stars for a win: 3 with no lives lost, 2 keeping at least half, otherwise 1.
+ */
+export function starsForWin(livesRemaining: number, startingLives: number): number {
+  if (startingLives <= 0 || livesRemaining >= startingLives) {
+    return 3;
+  }
+  return livesRemaining * 2 >= startingLives ? 2 : 1;
+}
+
+/** "★★☆" style text for a 0-3 rating. */
+export function starText(stars: number): string {
+  const n = Math.max(0, Math.min(3, Math.floor(stars)));
+  return '★'.repeat(n) + '☆'.repeat(3 - n);
 }
 
 const STORAGE_KEY = 'ztd.campaign.v1';
 
 function emptyData(): CampaignProgressData {
-  return { unlocked: [], completed: [], bestWave: {} };
+  return { unlocked: [], completed: [], bestWave: {}, stars: {} };
 }
 
 function defaultStorage(): ProgressStorage | null {
@@ -55,6 +73,21 @@ export class CampaignProgress {
 
   public getBestWave(levelId: string): number {
     return this.data.bestWave[levelId] ?? 0;
+  }
+
+  public getStars(levelId: string): number {
+    return this.data.stars[levelId] ?? 0;
+  }
+
+  /** Keeps the best rating. Returns true when `stars` beats the stored one. */
+  public recordStars(levelId: string, stars: number): boolean {
+    const value = Math.max(1, Math.min(3, Math.floor(stars)));
+    if (value <= this.getStars(levelId)) {
+      return false;
+    }
+    this.data.stars[levelId] = value;
+    this.save();
+    return true;
   }
 
   public addUnlocked(levelId: string): void {
@@ -97,6 +130,7 @@ export class CampaignProgress {
         unlocked: Array.isArray(parsed.unlocked) ? parsed.unlocked.filter(isString) : [],
         completed: Array.isArray(parsed.completed) ? parsed.completed.filter(isString) : [],
         bestWave: sanitizeBestWave(parsed.bestWave),
+        stars: sanitizeStars(parsed.stars),
       };
     } catch {
       return emptyData();
@@ -124,6 +158,14 @@ function sanitizeBestWave(value: unknown): Record<string, number> {
         result[key] = Math.floor(wave);
       }
     }
+  }
+  return result;
+}
+
+function sanitizeStars(value: unknown): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const [key, stars] of Object.entries(sanitizeBestWave(value))) {
+    result[key] = Math.min(3, stars);
   }
   return result;
 }

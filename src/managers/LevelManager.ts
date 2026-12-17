@@ -264,6 +264,14 @@ export class LevelManager {
   }
 
   /** Remember the furthest wave reached on a level. Returns true for a new best. */
+  public getStars(levelId: string): number {
+    return this.progress.getStars(levelId);
+  }
+
+  public recordStars(levelId: string, stars: number): boolean {
+    return this.progress.recordStars(levelId, stars);
+  }
+
   public recordBestWave(levelId: string, wave: number): boolean {
     return this.progress.recordBestWave(levelId, wave);
   }

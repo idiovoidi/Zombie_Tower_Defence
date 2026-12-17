@@ -75,6 +75,10 @@ export type GameEventPayloadMap = {
     livesRemaining: number;
     /** Level ids newly unlocked by this win. */
     unlockedLevelIds: string[];
+    /** 1-3 stars for lives kept. */
+    stars: number;
+    /** True when this beat the level's previous star rating. */
+    newBestStars: boolean;
   };
   [GameEvents.GAME_PAUSE]: undefined;
   [GameEvents.GAME_RESUME]: undefined;

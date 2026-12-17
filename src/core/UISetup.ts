@@ -262,6 +262,8 @@ export function createUI(
       score: data.score,
       wave: data.wave,
       livesRemaining: data.livesRemaining,
+      stars: data.stars,
+      newBestStars: data.newBestStars,
       unlockedLevelNames: data.unlockedLevelIds
         .map(id => levelManager.getLevel(id)?.name)
         .filter((name): name is string => name !== undefined),
@@ -284,6 +286,7 @@ export function createUI(
       {
         isCompleted: id => levelManager.isLevelCompleted(id),
         bestWave: id => levelManager.getBestWave(id),
+        stars: id => levelManager.getStars(id),
         isUnlocked: id => levelManager.isLevelUnlocked(id),
       }
     );

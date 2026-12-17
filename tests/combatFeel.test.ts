@@ -262,6 +262,8 @@ describe('Sound effects', () => {
       score: 1,
       livesRemaining: 1,
       unlockedLevelIds: [],
+      stars: 3,
+      newBestStars: false,
     });
     await new Promise(r => setTimeout(r, 5));
     expect(played).toEqual(['victory']);
