@@ -344,6 +344,46 @@ export const TOWER_ART: Readonly<Record<string, TowerArt>> = {
       g.circle(0, reach, 2.4).fill(0xa6d84a);
     },
   },
+
+  Floodlight: {
+    color: 0xffe28a,
+    muzzle: [14, 15, 17],
+    flash: { color: 0xffe9b0, core: 0xffffff, size: 6 },
+    base(g, tier) {
+      // Three splayed legs, a generator and its cable
+      const p = PLATE[tier];
+      for (const [x, y] of [
+        [-20, 15],
+        [20, 15],
+        [0, -19],
+      ]) {
+        g.moveTo(0, 0).lineTo(x, y).stroke({ width: 6, color: INK, cap: 'round' });
+        g.moveTo(0, 0).lineTo(x, y).stroke({ width: 3.6, color: p.top, cap: 'round' });
+        g.ellipse(x, y + 1, 5, 3.4)
+          .fill(p.front)
+          .stroke(LINE);
+      }
+      g.moveTo(-14, -9).quadraticCurveTo(-22, 2, -6, 3).stroke({ width: 2.2, color: 0x23241c });
+      box(g, -23, -20, 16, 13, tier === 2 ? 0x3a4144 : 0x9a4a30, 2);
+      g.rect(-20, -17, 10, 1.6).fill(INK);
+      g.rect(-20, -13.5, 10, 1.6).fill(INK);
+      g.circle(-9.5, -10, 1.5).fill(0x8fe06a);
+      drum(g, 11, 4, tier);
+    },
+    gun(g, tier) {
+      // A lamp head seen from above: housing, yoke, bright lens. Spare lamps with each tier
+      const w = 13 + tier * 2;
+      box(g, -w - 2, -4, w * 2 + 4, 5, STEEL_DARK, 2);
+      for (const x of tier === 0 ? [0] : tier === 1 ? [-7, 7] : [-10, 0, 10]) {
+        const r = tier === 0 ? 9 : 7;
+        g.poly([x - r * 0.6, -8, x + r * 0.6, -8, x + r, 8, x - r, 8])
+          .fill(tier === 2 ? 0x4a5256 : 0xb9a24a)
+          .stroke(LINE);
+        g.ellipse(x, 9, r, 3.6).fill(0xfff6d2).stroke({ width: 1.5, color: INK });
+        g.ellipse(x, 9, r * 0.5, 1.8).fill(0xffffff);
+      }
+    },
+  },
 };
 
 const FALLBACK = TOWER_ART['MachineGun'];

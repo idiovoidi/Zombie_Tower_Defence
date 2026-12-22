@@ -41,6 +41,7 @@ export const GameConfig = {
     TESLA: 'Tesla',
     GRENADE: 'Grenade',
     SLUDGE: 'Sludge',
+    FLOODLIGHT: 'Floodlight',
   },
 
   // Zombie types

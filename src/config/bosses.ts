@@ -74,7 +74,7 @@ export const BOSSES: Readonly<Record<BossId, BossProfile>> = {
     short: 'ANTLERS',
     move: 'hide',
     shout: 'GONE!',
-    hint: 'Fades into the trees and takes its pack along. Sludge, fire or a close tower finds it.',
+    hint: 'Fades into the trees and takes its pack along. A Floodlight, sludge or fire finds it.',
     health: 1.1,
     speed: 1.2,
     firstMs: 8000,

@@ -1,6 +1,7 @@
 import { GameConfig } from '../config/gameConfig';
 import type { Tower } from './Tower';
 import { FlameTower } from './towers/FlameTower';
+import { FloodlightTower } from './towers/FloodlightTower';
 import { GrenadeTower } from './towers/GrenadeTower';
 import { MachineGunTower } from './towers/MachineGunTower';
 import { ShotgunTower } from './towers/ShotgunTower';
@@ -26,6 +27,8 @@ export class TowerFactory {
         return new GrenadeTower(x, y);
       case GameConfig.TOWER_TYPES.SLUDGE:
         return new SludgeTower(x, y);
+      case GameConfig.TOWER_TYPES.FLOODLIGHT:
+        return new FloodlightTower(x, y);
       default:
         return null;
     }

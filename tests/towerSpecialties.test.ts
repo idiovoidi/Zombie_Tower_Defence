@@ -23,7 +23,9 @@ describe('tower upgrade paths', () => {
   });
 
   test('a path is a trade-off, not a free upgrade', () => {
-    for (const type of Object.values(GameConfig.TOWER_TYPES)) {
+    // The Floodlight has no shots to multiply; tests/floodlight.test.ts covers its paths
+    const shooters = Object.values(GameConfig.TOWER_TYPES).filter(t => t !== 'Floodlight');
+    for (const type of shooters) {
       for (const path of getSpecialties(type) ?? []) {
         const power = path.damage * path.fireRate * path.range;
         // Extra chain jumps are their own bonus, so those paths can carry smaller multipliers

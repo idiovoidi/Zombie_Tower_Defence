@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COMBOS, comboFor, hitMultiplier, TOWER_COMBO_TEXT } from '../src/config/combos';
 import { TOWER_ORDER } from '../src/config/towerInfo';
 
-const clean = { slimed: false, stunned: false, cracked: false };
+const clean = { slimed: false, stunned: false, cracked: false, lit: false };
 
 describe('tower combos', () => {
   it('nothing special happens to an unmarked zombie', () => {

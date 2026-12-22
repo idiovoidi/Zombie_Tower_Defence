@@ -40,7 +40,7 @@ export class TimeControlManager {
   private onStateChangeCallback: ((state: TimeControlState) => void) | null = null;
 
   // Keyboard shortcuts (Space / P to pause) are bound in core/input/KeyboardBindings
-  // so they don't clash with the tower hotkeys 1-7 or the Space "next wave" key.
+  // so they don't clash with the tower hotkeys 1-8 or the Space "next wave" key.
 
   /**
    * Get the current time multiplier (0, 0.5, or 1)

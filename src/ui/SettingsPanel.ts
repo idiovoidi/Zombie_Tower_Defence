@@ -15,7 +15,7 @@ export interface SettingsSound {
 
 /** Key, what it does. Shown on the controls list. */
 export const CONTROLS: ReadonlyArray<readonly [string, string]> = [
-  ['1 - 7', 'Pick a tower, then click to build'],
+  ['1 - 8', 'Pick a tower, then click to build'],
   ['Right-click / Esc', 'Cancel building'],
   ['Click a tower', 'Upgrade, aim, repair or sell it'],
   ['T', 'Change what the selected tower aims at'],

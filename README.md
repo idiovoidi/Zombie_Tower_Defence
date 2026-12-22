@@ -23,8 +23,11 @@ zombies across eleven sectors, from Training Grounds to Endless Siege, or on map
 | Sludge slimes a zombie | Tesla | Shock: extra damage and a long stun |
 | Tesla stuns a zombie | Sniper | Headshot: double damage |
 | Grenade cracks armor | Machine Gun, Shotgun | Breach: the armor stops counting |
+| Floodlight lights a zombie | Machine Gun, Sniper | Hits land harder |
+| Floodlight lights a zombie | Grenade | Grenades land right on target |
 
-Stalkers stay hidden until slime or a tower close by gives them away.
+Stalkers stay hidden until a Floodlight, slime or a tower close by gives them away. The Floodlight
+never shoots, but the towers beside it fire faster.
 
 ### Bosses
 
@@ -34,7 +37,7 @@ that is your chance to answer.
 | Sector | Boss | Move | Answer |
 | --- | --- | --- | --- |
 | Training Grounds | Sergeant Rot | Whistles the pack into a run | Stun it with Tesla |
-| Forest Path | Old Antlers | Hides itself and its pack | Sludge, fire or a close tower |
+| Forest Path | Old Antlers | Hides itself and its pack | A Floodlight, sludge or fire |
 | The Long Road | Roadkill | Charges down the road | Sludge or a barricade makes it crash |
 | The Crossroads | The Lollipop Lady | Silences towers near her sign | Stun her, or shoot from far away |
 | Urban Maze | The Landlord | Throws tenants onto the road | Area damage close by |
@@ -50,7 +53,7 @@ Endless Siege borrows them in turn.
 
 | Key | Action |
 | --- | --- |
-| 1 - 7 | Pick a tower |
+| 1 - 8 | Pick a tower |
 | Click map | Build the picked tower |
 | Right-click / Esc | Cancel |
 | T | Change aim of the selected tower |

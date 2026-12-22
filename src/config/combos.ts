@@ -5,6 +5,8 @@
  *   Tesla    STUNS        -> Sniper lands a HEADSHOT
  *   Grenade  CRACKS armor -> Machine Gun and Shotgun BREACH it
  *
+ * And the Floodlight LIGHTS them: Machine Gun and Sniper hit harder, Grenades land true.
+ *
  * Pure numbers and rules only, shared by the game and the balance simulator.
  */
 
@@ -14,6 +16,7 @@ export interface ZombieMarks {
   slimed: boolean;
   stunned: boolean;
   cracked: boolean;
+  lit: boolean;
 }
 
 export const COMBOS = {
@@ -35,9 +38,10 @@ export const COMBOS = {
   SHOCK_DAMAGE: 1.5,
   HEADSHOT_DAMAGE: 2,
   BREACH_DAMAGE: 1.35,
+  LIT_DAMAGE: 1.15,
 } as const;
 
-/** Stalkers walk hidden: only towers this close can aim at one. */
+/** Stalkers walk hidden: only towers this close, or a Floodlight, find one. */
 export const CLOAK = {
   SPOT_RANGE: 125,
   REVEAL_MS: 2200,
@@ -78,6 +82,12 @@ export function hitMultiplier(resistance: number, combo: ComboHit | null): numbe
   return base * combo.multiplier;
 }
 
+/** Aimed fire hits harder on a zombie standing in a Floodlight, on top of any combo. */
+export function litMultiplier(towerType: string, marks: ZombieMarks): number {
+  const aimed = towerType === 'MachineGun' || towerType === 'Sniper';
+  return marks.lit && aimed ? COMBOS.LIT_DAMAGE : 1;
+}
+
 /** Shop and panel text: what each tower sets up or cashes in. */
 export const TOWER_COMBO_TEXT: Readonly<Record<string, string>> = {
   MachineGun: 'Shreds armor a Grenade has cracked',
@@ -87,4 +97,5 @@ export const TOWER_COMBO_TEXT: Readonly<Record<string, string>> = {
   Tesla: 'Stuns. Slimed zombies take a big shock',
   Grenade: 'Cracks armor so bullets get through',
   Sludge: 'Slimes zombies for Flame and Tesla',
+  Floodlight: 'Machine Guns, Snipers and Grenades do more to lit zombies',
 };

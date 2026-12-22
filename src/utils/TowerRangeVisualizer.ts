@@ -22,7 +22,7 @@ export class TowerRangeVisualizer {
   }
 
   // Show range indicator for a tower
-  public showRange(container: Container, x: number, y: number, range: number): void {
+  public showRange(container: Container, x: number, y: number, range: number, inner = 0): void {
     this.hideRange();
 
     this.container = container;
@@ -31,6 +31,11 @@ export class TowerRangeVisualizer {
     this.rangeIndicator = new Graphics();
     this.rangeIndicator.circle(0, 0, range).fill({ color: UI_COLORS.RANGE, alpha: 0.12 });
     this.rangeIndicator.stroke({ width: 2, color: UI_COLORS.RANGE, alpha: 0.8 });
+
+    if (inner > 0) {
+      this.rangeIndicator.circle(0, 0, inner).fill({ color: UI_COLORS.RANGE, alpha: 0.12 });
+      this.rangeIndicator.stroke({ width: 2, color: UI_COLORS.RANGE, alpha: 0.8 });
+    }
 
     this.rangeIndicator.position.set(x, y);
     container.addChild(this.rangeIndicator);

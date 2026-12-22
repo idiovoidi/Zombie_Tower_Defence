@@ -1,4 +1,4 @@
-import { COMBOS, type ComboHit, comboFor, hitMultiplier } from '../config/combos';
+import { COMBOS, type ComboHit, comboFor, hitMultiplier, litMultiplier } from '../config/combos';
 import { type EventBus, GameEvents } from '../utils/EventBus';
 import type { Zombie } from './Zombie';
 
@@ -23,7 +23,10 @@ export function dealTowerDamage(
     return false;
   }
   const combo = comboFor(towerType, zombie.getMarks());
-  const amount = damage * hitMultiplier(zombie.getDamageModifier(towerType), combo);
+  const amount =
+    damage *
+    hitMultiplier(zombie.getDamageModifier(towerType), combo) *
+    litMultiplier(towerType, zombie.getMarks());
   const killed = strike(zombie, towerType, amount, source, ctx.eventBus);
 
   if (combo) {

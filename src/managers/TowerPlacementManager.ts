@@ -1,5 +1,7 @@
 import { Container, type FederatedPointerEvent, Graphics } from 'pixi.js';
 import type { TransformComponent } from '../components/TransformComponent';
+import { floodlightStats } from '../config/floodlight';
+import { GameConfig } from '../config/gameConfig';
 import { UI_COLORS } from '../config/uiTheme';
 import type { Tower } from '../objects/Tower';
 import { TowerFactory } from '../objects/TowerFactory';
@@ -68,6 +70,13 @@ export class TowerPlacementManager {
       .circle(0, 0, range)
       .fill({ color: 0xffffff, alpha: 0.1 })
       .stroke({ width: 2, color: 0xffffff, alpha: 0.75 });
+    if (towerType === GameConfig.TOWER_TYPES.FLOODLIGHT) {
+      // The inner ring: towers in here fire faster
+      this.ghostRing
+        .circle(0, 0, floodlightStats(1, null).aura)
+        .fill({ color: 0xffffff, alpha: 0.1 })
+        .stroke({ width: 2, color: 0xffffff, alpha: 0.75 });
+    }
     this.ghostRing.tint = UI_COLORS.RANGE;
     ghost.addChild(this.ghostRing);
 

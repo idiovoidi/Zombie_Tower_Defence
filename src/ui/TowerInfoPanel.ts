@@ -184,6 +184,7 @@ export class TowerInfoPanel extends UIComponent {
     this.updateHeader(tower, type, level);
     this.updateStats(tower, type, level);
     this.updateNote(tower, type);
+    this.aimButton.visible = type !== GameConfig.TOWER_TYPES.FLOODLIGHT;
     this.aimButton.labelText.text = `AIM: ${targetModeLabel(tower.getTargetMode())}  (T)`;
     this.updateUpgrade(tower, type, level);
     this.updateSell(tower);
@@ -206,7 +207,9 @@ export class TowerInfoPanel extends UIComponent {
       const hurt = tower.getMissingHealth() > 0;
       this.levelText.text = hurt
         ? `Level ${level}, health ${Math.ceil(tower.getHealthPercentage())}%`
-        : `Level ${level} of ${tower.getMaxUpgradeLevel()}`;
+        : tower.getBoost() > 0
+          ? `Level ${level}, lit: +${Math.round(tower.getBoost() * 100)}% speed`
+          : `Level ${level} of ${tower.getMaxUpgradeLevel()}`;
       this.levelText.style.fill = hurt ? UI_COLORS.ALERT : UI_COLORS.TEXT_DIM;
     }
   }
@@ -234,7 +237,7 @@ export class TowerInfoPanel extends UIComponent {
       range: tower.getRange(),
       fireRate: tower.getFireRate(),
     };
-    const rows = towerStatRows(type, level, now, next);
+    const rows = towerStatRows(type, level, now, next, tower.getSpecialty(), this.nextPath(tower));
     this.statTexts.forEach((texts, i) => {
       const row = rows[i];
       texts.label.text = row?.label ?? '';

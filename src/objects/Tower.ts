@@ -150,6 +150,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   /** Told to hold fire (the Lollipop Lady's sign) for this much longer. */
   private jammedMs = 0;
   private jamSign: Graphics | null = null;
+  /** Fires this much faster beside a Floodlight (0 = no light near). */
+  private boost = 0;
+  private boostBadge: Graphics | null = null;
   private aimBadgeLabel: Text | null = null;
 
   // Static animation handler map - Strategy pattern implementation
@@ -504,15 +507,41 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   // Check if tower can shoot (based on fire rate)
   public canShoot(currentTime: number = this.gameClock): boolean {
     const timeSinceLastShot = currentTime - this.lastShotTime;
-    const timeBetweenShots = 1000 / this.fireRate; // Convert fire rate to milliseconds
-    return timeSinceLastShot >= timeBetweenShots;
+    return timeSinceLastShot >= this.shotGapMs();
+  }
+
+  private shotGapMs(): number {
+    return 1000 / (this.fireRate * (1 + this.boost));
+  }
+
+  public getBoost(): number {
+    return this.boost;
+  }
+
+  /** Light from a Floodlight beside it: faster shots and a little lamp on its shoulder. */
+  public setBoost(boost: number): void {
+    if (boost === this.boost) {
+      return;
+    }
+    this.boost = boost;
+    if (!this.boostBadge) {
+      const badge = new Graphics();
+      for (const y of [3, -3]) {
+        badge.poly([-6, y + 3, 0, y - 3, 6, y + 3, 6, y + 6, 0, y, -6, y + 6]);
+      }
+      badge.fill(0xffe28a).stroke({ width: 1, color: 0x1a1a1a });
+      badge.position.set(27, 10);
+      this.addChild(badge);
+      this.boostBadge = badge;
+    }
+    this.boostBadge.visible = boost > 0;
   }
 
   // Shoot at a target
   public shoot(): void {
     this.lastShotTime = nextLastShotTime(
       this.lastShotTime,
-      1000 / this.fireRate,
+      this.shotGapMs(),
       this.gameClock,
       this.lastStepMs
     );
@@ -580,8 +609,13 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     const transform = this.getComponent<TransformComponent>('Transform');
     if (transform) {
       const pos = transform.position;
-      this.rangeVisualizer.showRange(container, pos.x, pos.y, this.range);
+      this.rangeVisualizer.showRange(container, pos.x, pos.y, this.range, this.innerRing());
     }
+  }
+
+  /** A second ring inside the reach (a Floodlight's boost), or 0 for none. */
+  protected innerRing(): number {
+    return 0;
   }
 
   // Hide tower range visualization

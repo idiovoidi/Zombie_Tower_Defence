@@ -16,6 +16,10 @@ export interface TowerSpecialty {
   extraChain?: number;
   /** Shotgun: pellets per blast (default 7). */
   pellets?: number;
+  /** Floodlight: how much stronger its boost to neighbours is. */
+  boost?: number;
+  /** Floodlight: how much slower lit zombies walk. */
+  dazzle?: number;
   /** Badge colour on the tower. */
   color: number;
 }
@@ -160,6 +164,26 @@ const TOWER_SPECIALTIES: Readonly<Record<string, readonly [TowerSpecialty, Tower
       damage: 1,
       range: 1.2,
       fireRate: 1.4,
+    }
+  ),
+  Floodlight: pair(
+    {
+      id: 'command_post',
+      name: 'COMMAND POST',
+      blurb: 'Towers beside it fire much faster',
+      damage: 1,
+      range: 1,
+      fireRate: 1,
+      boost: 1.6,
+    },
+    {
+      id: 'searchlight',
+      name: 'SEARCHLIGHT',
+      blurb: 'Far wider light that slows zombies 15%',
+      damage: 1,
+      range: 1.4,
+      fireRate: 1,
+      dazzle: 0.15,
     }
   ),
 };

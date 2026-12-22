@@ -114,7 +114,7 @@ describe('settings screen', () => {
 
   test('controls list covers the main keys', () => {
     const keys = CONTROLS.map(([key]) => key).join(' ');
-    for (const key of ['1 - 7', 'Space', 'T', 'V', 'H', 'Shift + 1 - 4']) {
+    for (const key of ['1 - 8', 'Space', 'T', 'V', 'H', 'Shift + 1 - 4']) {
       expect(keys).toContain(key);
     }
   });

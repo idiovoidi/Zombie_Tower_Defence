@@ -66,6 +66,7 @@ export const LIGHTING = {
       Tesla: { color: 0x4fd8ff, minAlpha: 0.03, maxAlpha: 0.13, speedHz: 1.1, flicker: 0 },
       Flame: { color: 0xff8a1a, minAlpha: 0.03, maxAlpha: 0.17, speedHz: 5, flicker: 1 },
       Sludge: { color: 0x55ff55, minAlpha: 0.02, maxAlpha: 0.08, speedHz: 0.6, flicker: 0 },
+      Floodlight: { color: 0xffe9b0, minAlpha: 0.1, maxAlpha: 0.14, speedHz: 0.4, flicker: 0 },
     } as Readonly<
       Record<
         string,

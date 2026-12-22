@@ -2,6 +2,7 @@
  * Campaign balance check: plays every campaign level with scripted players (tests/sim).
  *
  *   npm run sim:balance   prints the full table (5 seeds, three kinds of player)
+ *   BALANCE_LEVELS=level1,level2 npm run sim:balance   only those levels
  *
  * Players: "strong" builds up to 30 towers on the best spots, mid-wave too; "steady" up to 20,
  * on good spots; "casual" up to 15, only between waves, on decent spots.
@@ -16,6 +17,7 @@ vi.mock('pixi.js');
 
 const REPORT =
   Boolean(process.env['BALANCE_REPORT']) || process.env['npm_lifecycle_event'] === 'sim:balance';
+const ONLY = process.env['BALANCE_LEVELS']?.split(',');
 const CAMPAIGN = [
   'level1',
   'level2',
@@ -27,7 +29,7 @@ const CAMPAIGN = [
   'level11',
   'level5',
   'level6',
-];
+].filter(id => !ONLY || ONLY.includes(id));
 const SEEDS = REPORT ? [11, 22, 33, 44, 55] : [11, 22];
 
 const PLAYERS: Record<'strong' | 'steady' | 'casual', Omit<SimOptions, 'seed'>> = {

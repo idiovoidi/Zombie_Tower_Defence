@@ -1,11 +1,12 @@
 import { COMBOS, type ZombieMarks } from '../../config/combos';
 
-/** The combo marks on one zombie (slimed, stunned, cracked), each on its own game-time timer. */
+/** The combo marks on one zombie (slimed, stunned, cracked, lit), each on its own game-time timer. */
 export class MarkState implements ZombieMarks {
   private slimeMs = 0;
   private stunMs = 0;
   private immuneMs = 0;
   private crackMs = 0;
+  private litMs = 0;
 
   public get slimed(): boolean {
     return this.slimeMs > 0;
@@ -17,6 +18,15 @@ export class MarkState implements ZombieMarks {
 
   public get cracked(): boolean {
     return this.crackMs > 0;
+  }
+
+  public get lit(): boolean {
+    return this.litMs > 0;
+  }
+
+  /** Standing in a Floodlight. */
+  public light(durationMs: number): void {
+    this.litMs = Math.max(this.litMs, durationMs);
   }
 
   public slime(durationMs: number = COMBOS.SLIME_MS): void {
@@ -56,6 +66,7 @@ export class MarkState implements ZombieMarks {
   public update(deltaMs: number): boolean {
     this.slimeMs = Math.max(0, this.slimeMs - deltaMs);
     this.crackMs = Math.max(0, this.crackMs - deltaMs);
+    this.litMs = Math.max(0, this.litMs - deltaMs);
     this.immuneMs = Math.max(0, this.immuneMs - deltaMs);
     if (this.stunMs <= 0) {
       return false;
@@ -74,5 +85,6 @@ export class MarkState implements ZombieMarks {
     this.stunMs = 0;
     this.immuneMs = 0;
     this.crackMs = 0;
+    this.litMs = 0;
   }
 }

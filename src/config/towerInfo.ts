@@ -16,9 +16,10 @@ const TOWER_INFO: Readonly<Record<string, TowerInfo>> = {
   [T.GRENADE]: { name: 'Grenade', role: 'Blasts a whole pack' },
   [T.TESLA]: { name: 'Tesla', role: 'Lightning jumps and stuns' },
   [T.SLUDGE]: { name: 'Sludge', role: 'Slows everything in it' },
+  [T.FLOODLIGHT]: { name: 'Floodlight', role: 'Lights zombies, boosts towers' },
 };
 
-/** Shop order; hotkeys 1-7 follow it. */
+/** Shop order; hotkeys 1-8 follow it. */
 export const TOWER_ORDER: readonly string[] = [
   T.MACHINE_GUN,
   T.SNIPER,
@@ -27,6 +28,7 @@ export const TOWER_ORDER: readonly string[] = [
   T.GRENADE,
   T.TESLA,
   T.SLUDGE,
+  T.FLOODLIGHT,
 ];
 
 export function towerInfo(type: string): TowerInfo {

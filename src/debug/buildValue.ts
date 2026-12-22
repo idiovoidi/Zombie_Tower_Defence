@@ -63,6 +63,7 @@ export function effectiveDps(
     case 'Flame':
       return (s.damage + BURN_DAMAGE) * s.fireRate * 1.2;
     case 'Sludge':
+    case 'Floodlight':
       return 0;
     default:
       return s.damage * s.fireRate;

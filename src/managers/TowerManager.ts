@@ -48,6 +48,7 @@ export class TowerManager {
     this.towerData.set(GameConfig.TOWER_TYPES.TESLA, TowerConstants.TESLA);
     this.towerData.set(GameConfig.TOWER_TYPES.GRENADE, TowerConstants.GRENADE);
     this.towerData.set(GameConfig.TOWER_TYPES.SLUDGE, TowerConstants.SLUDGE);
+    this.towerData.set(GameConfig.TOWER_TYPES.FLOODLIGHT, TowerConstants.FLOODLIGHT);
   }
 
   public getTowerStats(type: string): TowerStats | undefined {

@@ -70,7 +70,7 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
   },
   // Forest Path: things you can't see
   level2: {
-    threat: 'Stalkers hide until they are close. Slime or short-range towers find them.',
+    threat: 'Stalkers hide until they are close. A Floodlight, slime or a close tower finds them.',
     signature: T.STEALTH,
     pressure: 1.1,
     roster: [

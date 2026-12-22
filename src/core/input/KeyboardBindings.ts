@@ -9,7 +9,7 @@ import type { TowerShop } from '../../ui/TowerShop';
 import { DebugUtils } from '../../utils/DebugUtils';
 import { cancelPlacementForAbility } from '../UISetup';
 
-/** Shift+1..4 set game speed (plain 1-7 pick towers). Uses event.code so it works on any layout. */
+/** Shift+1..4 set game speed (plain 1-8 pick towers). Uses event.code so it works on any layout. */
 const SPEED_KEYS: Record<string, TimeSpeed> = {
   Digit1: TimeSpeed.SLOW,
   Digit2: TimeSpeed.NORMAL,

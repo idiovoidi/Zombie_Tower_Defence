@@ -1,8 +1,10 @@
 import { Container, Graphics, type Text } from 'pixi.js';
 import { sludgePoolStats } from '../config/balanceConstants';
 import { TOWER_COMBO_TEXT } from '../config/combos';
+import { floodlightStats } from '../config/floodlight';
 import { GameConfig } from '../config/gameConfig';
 import { getHotkeyForTowerType } from '../config/hotkeyConfig';
+import type { TowerStats } from '../config/towerConstants';
 import { TOWER_ORDER, towerInfo } from '../config/towerInfo';
 import { UI_COLORS } from '../config/uiTheme';
 import { TowerManager } from '../managers/TowerManager';
@@ -15,10 +17,10 @@ import { UIComponent } from './UIComponent';
 const WIDTH = GameConfig.UI_SHOP_WIDTH;
 const PAD = 8;
 const ROW_W = WIDTH - PAD * 2;
-const ROW_H = 60;
+const ROW_H = 52;
 const ROW_GAP = 4;
 const ROWS_Y = 60;
-const CARD_Y = ROWS_Y + 7 * (ROW_H + ROW_GAP) + 4;
+const CARD_Y = ROWS_Y + TOWER_ORDER.length * (ROW_H + ROW_GAP) + 4;
 const CARD_H = 142;
 /** Where the call-in buttons go (AbilityBar is added by the UI setup). */
 export const CALL_INS_Y = CARD_Y + CARD_H + 8;
@@ -46,7 +48,21 @@ export interface ShopBriefing {
   signature: string;
 }
 
-/** The column right of the map: level name, the seven towers and a card about the hovered one. */
+/** The three numbers on a tower's card. */
+function cardCells(type: string, stats: TowerStats): Array<[string, string]> {
+  const reach: [string, string] = ['REACH', `${stats.range}`];
+  if (type === GameConfig.TOWER_TYPES.SLUDGE) {
+    const slow = Math.round(sludgePoolStats(1).slow * 100);
+    return [['SLOWS', `${slow}%`], reach, ['DAMAGE', `${stats.damage}/s`]];
+  }
+  if (type === GameConfig.TOWER_TYPES.FLOODLIGHT) {
+    const light = floodlightStats(1, null);
+    return [['BOOST', `+${Math.round(light.boost * 100)}%`], reach, ['BOOSTS TO', `${light.aura}`]];
+  }
+  return [['DAMAGE', `${stats.damage}`], reach, ['SHOTS', `${stats.fireRate}/s`]];
+}
+
+/** The column right of the map: level name, the towers and a card about the hovered one. */
 export class TowerShop extends UIComponent {
   private readonly rows = new Map<string, TowerRow>();
   private readonly card = new Container();
@@ -116,20 +132,20 @@ export class TowerShop extends UIComponent {
 
     const bg = new Graphics();
     row.addChild(bg);
-    const portrait = towerPortrait(type, 1, 50);
-    portrait.position.set(34, 29);
+    const portrait = towerPortrait(type, 1, 45);
+    portrait.position.set(33, 25);
     row.addChild(portrait);
 
     const nameText = MetalUI.createText(name.toUpperCase(), 19, UI_COLORS.TEXT, '700');
-    nameText.position.set(68, 8);
+    nameText.position.set(66, 5);
     const roleText = MetalUI.createText(role, 14, UI_COLORS.TEXT_DIM, '400');
-    roleText.position.set(68, 33);
+    roleText.position.set(66, 28);
     row.costText = MetalUI.createText('', 21, UI_COLORS.ACCENT, '700');
     row.costText.anchor.set(1, 0);
-    row.costText.position.set(ROW_W - 10, 7);
+    row.costText.position.set(ROW_W - 10, 4);
     const key = MetalUI.createText(getHotkeyForTowerType(type) ?? '', 14, UI_COLORS.TEXT_MUTED);
     key.anchor.set(1, 0);
-    key.position.set(ROW_W - 10, 34);
+    key.position.set(ROW_W - 10, 29);
     row.addChild(nameText, roleText, row.costText, key);
 
     row.paint = () => {
@@ -141,7 +157,7 @@ export class TowerShop extends UIComponent {
           width: selected ? 2.5 : 1.5,
           color: selected ? UI_COLORS.ACCENT : row.hovered ? UI_COLORS.LINE_BRIGHT : UI_COLORS.LINE,
         });
-      bg.rect(1, 12, 3, ROW_H - 22).fill(color);
+      bg.rect(1, 11, 3, ROW_H - 20).fill(color);
       row.alpha = row.affordable || selected ? 1 : 0.5;
       row.costText.style.fill = row.affordable ? UI_COLORS.ACCENT : UI_COLORS.ALERT;
     };
@@ -212,19 +228,7 @@ export class TowerShop extends UIComponent {
     if (!stats) {
       return;
     }
-    const cells: Array<[string, string]> =
-      type === GameConfig.TOWER_TYPES.SLUDGE
-        ? [
-            ['SLOWS', `${Math.round(sludgePoolStats(1).slow * 100)}%`],
-            ['REACH', `${stats.range}`],
-            ['DAMAGE', `${stats.damage}/s`],
-          ]
-        : [
-            ['DAMAGE', `${stats.damage}`],
-            ['REACH', `${stats.range}`],
-            ['SHOTS', `${stats.fireRate}/s`],
-          ];
-    cells.forEach(([label, value], i) => {
+    cardCells(type, stats).forEach(([label, value], i) => {
       const x = 12 + i * 78;
       const labelText = MetalUI.createText(label, 13, UI_COLORS.TEXT_MUTED);
       labelText.position.set(x, 9);

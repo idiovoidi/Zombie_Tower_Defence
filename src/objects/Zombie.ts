@@ -89,6 +89,8 @@ export class Zombie extends GameObject {
   /** Spurred on by a boss's whistle. */
   private hurryPace = 1;
   private hurryMs = 0;
+  /** Share of its speed lost to a Searchlight. */
+  private dazzle = 0;
 
   constructor(
     type: string,
@@ -151,6 +153,7 @@ export class Zombie extends GameObject {
     this.pace = 1;
     this.hurryPace = 1;
     this.hurryMs = 0;
+    this.dazzle = 0;
     this.limbState?.reset();
 
     // Reset Health
@@ -211,6 +214,7 @@ export class Zombie extends GameObject {
       this.baseSpeed *
         this.speedVariation *
         slowFactor *
+        (1 - this.dazzle) *
         limbMult *
         this.pace *
         Math.max(1, this.hurryPace) +
@@ -321,6 +325,10 @@ export class Zombie extends GameObject {
 
     this.updateLightCast();
     if (this.marks.update(deltaTime)) {
+      this.recalculateSpeed();
+    }
+    if (this.dazzle > 0 && !this.marks.lit) {
+      this.dazzle = 0;
       this.recalculateSpeed();
     }
     if (this.hurryMs > 0) {
@@ -843,6 +851,16 @@ export class Zombie extends GameObject {
 
   public crackArmor(): void {
     this.marks.crack();
+  }
+
+  /** Caught in a Floodlight: seen by every tower, and slowed while it is a Searchlight. */
+  public light(durationMs: number, dazzle: number): void {
+    this.marks.light(durationMs);
+    this.revealedMs = Math.max(this.revealedMs, durationMs);
+    if (dazzle > this.dazzle) {
+      this.dazzle = dazzle;
+      this.recalculateSpeed();
+    }
   }
 
   /** Freeze on the spot. Elites shake it off faster. */

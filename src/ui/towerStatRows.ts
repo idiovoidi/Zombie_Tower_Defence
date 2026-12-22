@@ -1,4 +1,5 @@
 import { sludgePoolStats } from '../config/balanceConstants';
+import { floodlightStats } from '../config/floodlight';
 import { calculateGrenadeBlastRadius } from '../config/towerConstants';
 import type { TowerSpecialty } from '../config/towerSpecialties';
 
@@ -17,7 +18,20 @@ export interface CombatStats {
 
 const round = (n: number): string => String(Math.round(n * 100) / 100);
 
-function rows(type: string, level: number, stats: CombatStats): Array<[string, string]> {
+function rows(
+  type: string,
+  level: number,
+  stats: CombatStats,
+  path: TowerSpecialty | null
+): Array<[string, string]> {
+  if (type === 'Floodlight') {
+    const light = floodlightStats(level, path);
+    return [
+      ['Boost', `+${Math.round(light.boost * 100)}%`],
+      ['Boosts to', round(light.aura)],
+      ['Light', round(stats.range)],
+    ];
+  }
   if (type === 'Sludge') {
     const pool = sludgePoolStats(level);
     return [
@@ -43,10 +57,12 @@ export function towerStatRows(
   type: string,
   level: number,
   now: CombatStats,
-  next: CombatStats | null
+  next: CombatStats | null,
+  path: TowerSpecialty | null = null,
+  nextPath: TowerSpecialty | null = path
 ): StatRow[] {
-  const after = next ? rows(type, level + 1, next) : [];
-  return rows(type, level, now).map(([label, value], i) => {
+  const after = next ? rows(type, level + 1, next, nextPath) : [];
+  return rows(type, level, now, path).map(([label, value], i) => {
     const later = after[i]?.[1];
     return later !== undefined && later !== value
       ? { label, value, next: later }

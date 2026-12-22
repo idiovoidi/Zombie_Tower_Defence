@@ -18,7 +18,8 @@ import {
   waveClearBonus,
 } from '../../src/config/balanceConstants';
 import { BOSSES, type BossId } from '../../src/config/bosses';
-import { CLOAK, COMBOS, comboFor, hitMultiplier } from '../../src/config/combos';
+import { CLOAK, COMBOS, comboFor, hitMultiplier, litMultiplier } from '../../src/config/combos';
+import { boostAt, FLOODLIGHT, floodlightStats } from '../../src/config/floodlight';
 import { GameConfig } from '../../src/config/gameConfig';
 import {
   calculateGrenadeBlastRadius,
@@ -75,6 +76,7 @@ const SIM_TOWER_TYPES = [
   'Sniper',
   'Grenade',
   'Tesla',
+  'Floodlight',
 ] as const;
 
 class Route {
@@ -332,6 +334,21 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
 
   const typeCount = (type: string): number => towers.filter(t => t.type === type).length;
 
+  /** Damage per pass a Floodlight here adds to the towers beside it. */
+  const lightGain = (p: Point, level: number, path: SimTower['specialty']): number => {
+    const { aura, boost } = floodlightStats(level, path);
+    return towers
+      .filter(
+        t => t.type !== 'Floodlight' && Math.hypot(t.position.x - p.x, t.position.y - p.y) <= aura
+      )
+      .reduce(
+        (sum, t) =>
+          sum +
+          effectiveDps(t.type, t.level, t.specialty) * cachedCoverage(t.position, t.range) * boost,
+        0
+      );
+  };
+
   // ---- the scripted player ----
   const spend = (): void => {
     for (let guard = 0; guard < 50; guard++) {
@@ -358,7 +375,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
         const cost = priceForCopy(getTowerStats(type)?.cost ?? 0, typeCount(type));
         const ranked = topFree(type, opts.spotChoice);
         if (ranked.length === 0) continue;
-        const pick = ranked[Math.floor(rng() * ranked.length)];
+        const pick = { ...ranked[Math.floor(rng() * ranked.length)] };
         const variety = 1 / (1 + 0.2 * typeCount(type));
         let value = effectiveDps(type, 1, null) * pick.c * variety;
         if (type === 'Sludge') {
@@ -367,6 +384,19 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
             .filter(t => Math.hypot(t.position.x - pick.p.x, t.position.y - pick.p.y) < t.range)
             .reduce((sum, t) => sum + effectiveDps(t.type, t.level, t.specialty), 0);
           value = typeCount('Sludge') >= Math.floor(towers.length / 6) ? 0 : near * pick.c * 0.12;
+        }
+        if (type === 'Floodlight') {
+          // Worth the extra shots of everything already standing beside a spot
+          let best = 0;
+          for (const spot of spots) {
+            if (!isFree(spot)) continue;
+            const gain = lightGain(spot, 1, null);
+            if (gain > best) {
+              best = gain;
+              pick.p = spot;
+            }
+          }
+          value = typeCount('Floodlight') >= Math.floor(towers.length / 6) ? 0 : best * variety;
         }
         options.push({
           cost,
@@ -381,9 +411,12 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
         const cost = calculateUpgradeCost(t.type, t.level);
         const nextSpec = t.level + 1 === SPECIALTY_LEVEL ? pickSpecialty(t.type) : t.specialty;
         const gain =
-          effectiveDps(t.type, t.level + 1, nextSpec) *
-            cachedCoverage(t.position, statsAt(t.type, t.level + 1, nextSpec).range) -
-          effectiveDps(t.type, t.level, t.specialty) * cachedCoverage(t.position, t.range);
+          t.type === 'Floodlight'
+            ? lightGain(t.position, t.level + 1, nextSpec) -
+              lightGain(t.position, t.level, t.specialty)
+            : effectiveDps(t.type, t.level + 1, nextSpec) *
+                cachedCoverage(t.position, statsAt(t.type, t.level + 1, nextSpec).range) -
+              effectiveDps(t.type, t.level, t.specialty) * cachedCoverage(t.position, t.range);
         const value = t.type === 'Sludge' ? gain + 5 : gain;
         options.push({ cost, value, apply: () => t.upgrade(nextSpec) });
       }
@@ -420,7 +453,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
     if (z.dead) return;
     const combo = comboFor(towerType, z.marks);
     const resist = resistance(z, towerType) * (z.brain?.damageTaken(towerType) ?? 1);
-    const dealt = amount * hitMultiplier(resist, combo);
+    const dealt = amount * hitMultiplier(resist, combo) * litMultiplier(towerType, z.marks);
     strike(z, dealt, towerType);
     if (towerType === 'Tesla') {
       const elite = zombieType(z.type).elite ? COMBOS.ELITE_STUN : 1;
@@ -621,11 +654,29 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       }
       for (let i = pools.length - 1; i >= 0; i--) if (pools[i].leftMs <= 0) pools.splice(i, 1);
 
+      // Floodlights light what they reach and speed up their neighbours
+      const lights = towers
+        .filter(tw => tw.type === 'Floodlight' && tw.health > 0 && tw.jammedMs <= 0)
+        .map(tw => ({
+          x: tw.position.x,
+          y: tw.position.y,
+          range: tw.range,
+          stats: floodlightStats(tw.level, tw.specialty),
+        }));
+      for (const light of lights) {
+        for (const z of nearby(zombies, light, light.range)) {
+          z.marks.light(FLOODLIGHT.LIT_MS);
+          z.revealedMs = Math.max(z.revealedMs, FLOODLIGHT.LIT_MS);
+          z.slow = 1 - (1 - z.slow) * (1 - light.stats.dazzle);
+        }
+      }
+
       // Towers fire (default aim: closest)
       for (const tw of towers) {
         tw.cooldown -= STEP_MS;
         tw.jammedMs -= STEP_MS;
         if (tw.jammedMs > 0) tw.cooldown = Math.max(tw.cooldown, 0);
+        if (tw.type === 'Floodlight') continue;
         if (tw.health <= 0 || tw.cooldown > 0 || tw.jammedMs > 0) continue;
         let target: SimZombie | null = null;
         let best = tw.range * tw.range;
@@ -641,7 +692,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
           tw.cooldown = Math.max(tw.cooldown, 0);
           continue;
         }
-        tw.cooldown += 1000 / tw.fireRate;
+        tw.cooldown += 1000 / (tw.fireRate * (1 + boostAt(tw.position, lights)));
         switch (tw.type) {
           case 'Tesla': {
             const jumps = Math.max(1, tw.level + (tw.specialty?.extraChain ?? 0));
@@ -657,7 +708,9 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
           }
           case 'Grenade': {
             const d = Math.sqrt(best);
-            const scatter = Math.min(60, Math.max(35, d * 0.35)) * Math.sqrt(rng());
+            const scatter = target.marks.lit
+              ? 0
+              : Math.min(60, Math.max(35, d * 0.35)) * Math.sqrt(rng());
             const ang = rng() * Math.PI * 2;
             const impact = {
               x: target.position.x + Math.cos(ang) * scatter,

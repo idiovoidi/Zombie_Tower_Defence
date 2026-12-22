@@ -1,7 +1,9 @@
 import { BalanceConstants } from '../config/balanceConstants';
 import { CLOAK } from '../config/combos';
+import { boostAt, FLOODLIGHT } from '../config/floodlight';
 import { dealTowerDamage } from '../objects/dealDamage';
 import type { Tower } from '../objects/Tower';
+import { FloodlightTower } from '../objects/towers/FloodlightTower';
 import type { Zombie } from '../objects/Zombie';
 import type { ZombieSpatialQuery } from '../types/zombieSpatialQuery';
 import { EventBus, GameEvents } from '../utils/EventBus';
@@ -130,8 +132,12 @@ export class TowerCombatManager implements ZombieSpatialQuery {
 
   /** Tower animation without any aiming or firing, for the break between waves. */
   public animateTowers(deltaTime: number): void {
+    this.shareLight();
     for (const tower of this.towers) {
       tower.update(deltaTime);
+      if (tower instanceof FloodlightTower) {
+        tower.follow(null);
+      }
     }
   }
 
@@ -144,9 +150,14 @@ export class TowerCombatManager implements ZombieSpatialQuery {
       this.zombieGrid.batchUpdate(activeZombies as (Zombie & { [key: string]: unknown })[]);
     }
 
+    this.shareLight();
     for (const tower of this.towers) {
       // Update tower
       tower.update(deltaTime);
+      if (tower instanceof FloodlightTower) {
+        this.shineLight(tower, deltaTime);
+        continue;
+      }
 
       // Wrecked by a Tank or Boss: silent until the player repairs it. Jammed: for a moment
       if (tower.isWrecked() || tower.isJammed()) {
@@ -168,6 +179,41 @@ export class TowerCombatManager implements ZombieSpatialQuery {
     if (this.projectileManager) {
       this.projectileManager.update(deltaTime);
     }
+  }
+
+  /** Towers beside a working Floodlight fire faster. */
+  private shareLight(): void {
+    const lights = this.towers
+      .filter(t => t instanceof FloodlightTower)
+      .filter(t => !t.isWrecked() && !t.isJammed())
+      .map(t => ({ x: t.x, y: t.y, stats: t.lightStats() }));
+    for (const tower of this.towers) {
+      if (!(tower instanceof FloodlightTower)) {
+        tower.setBoost(boostAt(tower, lights));
+      }
+    }
+  }
+
+  /** A Floodlight lights everything in reach and follows whatever is nearest. */
+  private shineLight(tower: FloodlightTower, deltaTime: number): void {
+    if (tower.isWrecked() || tower.isJammed() || !tower.beat(deltaTime)) {
+      return;
+    }
+    const { dazzle } = tower.lightStats();
+    let nearest: Zombie | null = null;
+    let best = Number.POSITIVE_INFINITY;
+    for (const { zombie, distance } of this.queryZombiesInRadiusWithDistance(
+      tower.x,
+      tower.y,
+      tower.getRange()
+    )) {
+      zombie.light(FLOODLIGHT.LIT_MS, dazzle);
+      if (distance < best) {
+        best = distance;
+        nearest = zombie;
+      }
+    }
+    tower.follow(nearest ? { x: nearest.position.x, y: nearest.position.y } : null);
   }
 
   private findTarget(tower: Tower): Zombie | null {
@@ -329,8 +375,11 @@ export class TowerCombatManager implements ZombieSpatialQuery {
     }
 
     if (projectileType === 'grenade') {
-      // Land at a random point inside the aim cone (circular scatter) — not dead-on the target
-      const impactPos = this.getRandomConeImpact(spawnPos, target.position);
+      // Land at a random point inside the aim cone (circular scatter), unless a Floodlight shows
+      // the crew exactly where to throw
+      const impactPos = target.getMarks().lit
+        ? { x: target.position.x, y: target.position.y }
+        : this.getRandomConeImpact(spawnPos, target.position);
       this.createTargetedProjectile(
         tower,
         spawnPos,

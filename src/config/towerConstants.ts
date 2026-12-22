@@ -125,6 +125,19 @@ export const TowerConstants = {
     idleAnimation: 'sludge',
     projectileType: 'sludge',
   } as TowerStats,
+
+  // Floodlight — never shoots; lights zombies up and speeds up its neighbours (floodlight.ts)
+  FLOODLIGHT: {
+    cost: 140,
+    damage: 0,
+    range: 185,
+    fireRate: 0,
+    health: 100,
+    specialAbility: 'Lights hidden zombies and speeds up the towers beside it',
+    upgradeCostMultiplier: 0.6,
+    idleAnimation: 'none',
+    projectileType: 'none',
+  } as TowerStats,
 };
 
 /**
@@ -146,6 +159,8 @@ export function getTowerStats(type: string): TowerStats | undefined {
       return TowerConstants.GRENADE;
     case 'Sludge':
       return TowerConstants.SLUDGE;
+    case 'Floodlight':
+      return TowerConstants.FLOODLIGHT;
     default:
       return undefined;
   }
