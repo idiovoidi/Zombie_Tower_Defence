@@ -53,15 +53,6 @@ export class Camera {
     this.apply();
   }
 
-  public setViewportSize(width: number, height: number): void {
-    this.viewportWidth = width;
-    this.viewportHeight = height;
-    this.minZoom = Math.min(1, this.computeFitZoom());
-    this.zoom = this.clampZoom(this.zoom);
-    this.clampPosition();
-    this.apply();
-  }
-
   public reset(): void {
     this.zoom = 1;
     this.x = 0;
@@ -72,10 +63,6 @@ export class Camera {
 
   public getZoom(): number {
     return this.zoom;
-  }
-
-  public getPosition(): { x: number; y: number } {
-    return { x: this.x, y: this.y };
   }
 
   /** Pan in viewport/design pixels (camera offset). */

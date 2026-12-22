@@ -1,8 +1,9 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, type FederatedPointerEvent, Graphics, type Text } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
-import { UI_COLORS, UI_FONTS } from '../config/uiTheme';
+import { LEVEL_THEMES } from '../config/levelThemes';
+import { UI_COLORS } from '../config/uiTheme';
 import type { LevelData } from '../managers/LevelManager';
-import { TextureGenerator } from '../utils/textureGenerator';
+import { mapTheme } from '../renderers/map/mapThemes';
 import {
   campaignSummary,
   DIFFICULTY_COLORS,
@@ -10,20 +11,24 @@ import {
   type LevelProgressInfo,
   levelCardStatus,
   type PathPreview,
+  wavesText,
 } from './levelCardInfo';
-import { MetalUI } from './theme/MetalUI';
+import { drawStars, zombieIcon } from './theme/icons';
+import { cutRect, type MetalButton, MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
-const GRID_COLS = 4;
+const GRID_COLS = 3;
 const GRID_ROWS = 4;
 const CARDS_PER_PAGE = GRID_COLS * GRID_ROWS;
-const CARD_W = 228;
-const CARD_H = 104;
-const GAP_X = 14;
-const GAP_Y = 10;
-const GRID_TOP = 118;
-const THUMB_W = 92;
-const THUMB_H = 69;
+const CARD_W = 292;
+const CARD_H = 132;
+const GAP = 12;
+const GRID_X = 28;
+const GRID_Y = 100;
+const THUMB_W = 132;
+const SIDE_X = GRID_X + GRID_COLS * (CARD_W + GAP) + 12;
+const SIDE_W = GameConfig.SCREEN_WIDTH - SIDE_X - 28;
+const SIDE_PAD = 20;
 
 interface CardEntry {
   level: LevelData;
@@ -32,122 +37,78 @@ interface CardEntry {
   setFocus: (on: boolean) => void;
 }
 
+/** Every sector as a card with its own map, and a briefing for the one you point at. */
 export class LevelSelectMenu extends UIComponent {
   private cards: CardEntry[] = [];
-  private cardsLayer: Container;
-  private sectionLabel: Text;
-  private detailName: Text;
-  private detailText: Text;
-  private pageLabel: Text;
-  private prevButton: Container;
-  private nextButton: Container;
+  private readonly cardsLayer = new Container();
+  private readonly side = new Container();
+  private readonly summary = MetalUI.createText('', 20, UI_COLORS.TEXT_DIM);
+  private readonly pageLabel = MetalUI.createText('', 18, UI_COLORS.TEXT_DIM);
+  private readonly deployButton: MetalButton;
+  private readonly campButton: MetalButton;
+  private readonly prevButton: MetalButton;
+  private readonly nextButton: MetalButton;
   private page = 0;
   private focusIndex = -1;
   private lastLevels: LevelData[] = [];
   private lastProgress: LevelProgressInfo | undefined;
   private onLevelSelectCallback: ((levelId: string) => void) | null = null;
   private onBackCallback: (() => void) | null = null;
+  private onCampCallback: (() => void) | null = null;
   private onEditCustomCallback: ((levelId: string) => void) | null = null;
   private onDeleteCustomCallback: ((levelId: string) => void) | null = null;
 
   constructor() {
     super();
-
     const { SCREEN_WIDTH: w, SCREEN_HEIGHT: h } = GameConfig;
+    const overlay = new Graphics();
+    overlay.rect(0, 0, w, h).fill({ color: UI_COLORS.OVERLAY, alpha: 0.94 });
+    overlay.eventMode = 'static';
+    this.addChild(overlay);
 
-    this.addChild(MetalUI.createOverlay(w, h, 0.62));
+    const title = MetalUI.createStencilText('SECTORS', { fontSize: 46 });
+    title.position.set(GRID_X, 24);
+    this.addChild(title);
+    this.summary.anchor.set(1, 0);
+    this.summary.position.set(SIDE_X - 24, 48);
+    this.addChild(this.summary, this.cardsLayer);
 
-    const headerW = Math.min(720, w - 80);
-    const header = MetalUI.createTitleBar(
-      headerW,
-      52,
-      'SELECT DEPLOYMENT',
-      'CHOOSE YOUR BATTLEFIELD',
-      UI_COLORS.WARNING
-    );
-    header.position.set((w - headerW) / 2, 22);
-    this.addChild(header);
+    const sideBg = MetalUI.createPanel(SIDE_W, h - GRID_Y - 32, 1);
+    this.side.position.set(SIDE_X, GRID_Y);
+    this.addChild(sideBg, this.side);
+    sideBg.position.set(SIDE_X, GRID_Y);
 
-    this.sectionLabel = MetalUI.createMonoText('', 13, UI_COLORS.TEXT_DIM);
-    this.sectionLabel.anchor.set(0.5, 0);
-    this.sectionLabel.position.set(w / 2, 88);
-    this.addChild(this.sectionLabel);
-
-    this.cardsLayer = new Container();
-    this.addChild(this.cardsLayer);
-
-    // Briefing strip: name, description and numbers of the hovered / focused level
-    const stripW = GRID_COLS * CARD_W + (GRID_COLS - 1) * GAP_X;
-    const stripX = (w - stripW) / 2;
-    const stripY = GRID_TOP + GRID_ROWS * (CARD_H + GAP_Y) + 2;
-    const strip = new Graphics();
-    strip
-      .rect(0, 0, stripW, 52)
-      .fill({ color: UI_COLORS.METAL_DARK, alpha: 0.85 })
-      .stroke({ width: 2, color: UI_COLORS.METAL_FRAME });
-    strip.rect(0, 0, 6, 52).fill(UI_COLORS.WARNING);
-    strip.position.set(stripX, stripY);
-    this.addChild(strip);
-
-    this.detailName = MetalUI.createStencilText('', {
-      fontSize: 16,
-      fill: UI_COLORS.WARNING,
-      letterSpacing: 1,
-      strokeWidth: 2,
+    this.deployButton = MetalUI.createMetalButton({
+      label: 'DEPLOY',
+      width: SIDE_W - SIDE_PAD * 2,
+      height: 64,
+      fontSize: 28,
+      onClick: () => this.activate(this.cards[this.focusIndex]),
     });
-    this.detailName.position.set(stripX + 18, stripY + 6);
-    this.addChild(this.detailName);
+    this.deployButton.position.set(SIDE_X + SIDE_PAD, h - 32 - SIDE_PAD - 64);
+    this.addChild(this.deployButton);
 
-    this.detailText = MetalUI.createMonoText('', 12, UI_COLORS.TEXT_DIM);
-    this.detailText.position.set(stripX + 18, stripY + 30);
-    this.addChild(this.detailText);
-
-    const backButton = MetalUI.createMetalButton({
-      label: 'BACK',
-      variant: 'danger',
-      width: 160,
-      height: 44,
-      fontSize: 16,
-      onClick: () => this.onBackClicked(),
-    });
-    backButton.position.set(stripX, h - 62);
-    this.addChild(backButton);
-
-    const keys = MetalUI.createMonoText(
-      'ARROWS PICK · ENTER DEPLOY · ESC BACK',
-      11,
-      UI_COLORS.TEXT_MUTED
-    );
-    keys.anchor.set(1, 0.5);
-    keys.position.set(stripX + stripW, h - 40);
-    this.addChild(keys);
+    const small = (label: string, x: number, width: number, onClick: () => void): MetalButton => {
+      const button = MetalUI.createMetalButton({
+        label,
+        variant: 'neutral',
+        width,
+        height: 44,
+        fontSize: 20,
+        onClick,
+      });
+      button.position.set(x, h - 76);
+      this.addChild(button);
+      return button;
+    };
+    small('BACK', GRID_X, 130, () => this.onBackCallback?.());
+    this.campButton = small('CAMP', GRID_X + 142, 230, () => this.onCampCallback?.());
 
     // Paging, shown only when there are more levels than fit on one screen
-    this.prevButton = MetalUI.createMetalButton({
-      label: '< PREV',
-      variant: 'neutral',
-      width: 100,
-      height: 40,
-      fontSize: 14,
-      onClick: () => this.goToPage(this.page - 1),
-    });
-    this.prevButton.position.set(w / 2 - 170, h - 60);
-    this.addChild(this.prevButton);
-
-    this.nextButton = MetalUI.createMetalButton({
-      label: 'NEXT >',
-      variant: 'neutral',
-      width: 100,
-      height: 40,
-      fontSize: 14,
-      onClick: () => this.goToPage(this.page + 1),
-    });
-    this.nextButton.position.set(w / 2 + 70, h - 60);
-    this.addChild(this.nextButton);
-
-    this.pageLabel = MetalUI.createMonoText('', 12, UI_COLORS.TEXT_MUTED);
-    this.pageLabel.anchor.set(0.5, 0.5);
-    this.pageLabel.position.set(w / 2, h - 40);
+    this.prevButton = small('PREV', SIDE_X - 330, 90, () => this.goToPage(this.page - 1));
+    this.nextButton = small('NEXT', SIDE_X - 114, 90, () => this.goToPage(this.page + 1));
+    this.pageLabel.anchor.set(0.5);
+    this.pageLabel.position.set(SIDE_X - 177, h - 54);
     this.addChild(this.pageLabel);
   }
 
@@ -168,23 +129,21 @@ export class LevelSelectMenu extends UIComponent {
 
     const campaign = levels.filter(l => !l.id.startsWith('custom_'));
     const custom = levels.filter(l => l.id.startsWith('custom_'));
-
-    const summary = campaignSummary(campaign, progress);
-    this.sectionLabel.text = `CAMPAIGN   ${summary}${custom.length > 0 ? '   ·   CUSTOM OPS' : ''}`;
+    const { cleared, total, stars, maxStars } = campaignSummary(campaign, progress);
+    this.summary.text = `${cleared} of ${total} held, ${stars} of ${maxStars} stars`;
 
     const ordered = [...campaign, ...custom];
     const pageCount = Math.max(1, Math.ceil(ordered.length / CARDS_PER_PAGE));
     this.page = Math.min(Math.max(0, this.page), pageCount - 1);
     const start = this.page * CARDS_PER_PAGE;
-
     ordered.slice(start, start + CARDS_PER_PAGE).forEach((level, index) => {
-      this.createLevelCard(level, index, level.id.startsWith('custom_'), progress);
+      this.createLevelCard(level, index, progress);
     });
 
     const paged = pageCount > 1;
     this.prevButton.visible = paged && this.page > 0;
     this.nextButton.visible = paged && this.page < pageCount - 1;
-    this.pageLabel.text = paged ? `PAGE ${this.page + 1} / ${pageCount}` : '';
+    this.pageLabel.text = paged ? `Page ${this.page + 1} of ${pageCount}` : '';
 
     // Start on the next level to play, so Enter right away continues the campaign
     const next = this.cards.findIndex(
@@ -194,216 +153,226 @@ export class LevelSelectMenu extends UIComponent {
         !e.level.id.startsWith('custom_') &&
         !progress?.isCompleted(e.level.id)
     );
-    this.focusIndex = next >= 0 ? next : this.cards.length > 0 ? 0 : -1;
-    this.applyFocus();
+    this.focus(next >= 0 ? next : this.cards.length > 0 ? 0 : -1);
   }
 
-  private createLevelCard(
-    level: LevelData,
-    index: number,
-    isCustom: boolean,
-    progress?: LevelProgressInfo
-  ): void {
-    const gridWidth = GRID_COLS * CARD_W + (GRID_COLS - 1) * GAP_X;
-    const startX = (GameConfig.SCREEN_WIDTH - gridWidth) / 2;
-    const col = index % GRID_COLS;
-    const row = Math.floor(index / GRID_COLS);
+  /** Stars waiting to be spent, shown on the camp button. */
+  public setStarsFree(free: number): void {
+    this.campButton.labelText.text = free > 0 ? `CAMP  (${free} TO SPEND)` : 'CAMP';
+    this.campButton.labelText.style.fill = free > 0 ? UI_COLORS.ACCENT : UI_COLORS.TEXT;
+  }
 
+  private createLevelCard(level: LevelData, index: number, progress?: LevelProgressInfo): void {
+    const isCustom = level.id.startsWith('custom_');
     const locked = progress?.isUnlocked ? !progress.isUnlocked(level.id) : false;
-    const accent = isCustom ? UI_COLORS.RANGE : DIFFICULTY_COLORS[level.difficulty];
-
     const card = new Container();
     card.eventMode = 'static';
-    card.cursor = locked ? 'not-allowed' : 'pointer';
-    card.position.set(startX + col * (CARD_W + GAP_X), GRID_TOP + row * (CARD_H + GAP_Y));
-
-    const concrete = TextureGenerator.createConcrete(CARD_W, CARD_H);
-    concrete.alpha = 0.9;
-    card.addChild(concrete);
-
-    const inner = new Graphics();
-    inner.rect(8, 6, CARD_W - 14, CARD_H - 12).fill({ color: UI_COLORS.METAL_PANEL, alpha: 0.72 });
-    card.addChild(inner);
-
-    const accentBar = new Graphics();
-    accentBar.rect(0, 0, 6, CARD_H).fill(locked ? UI_COLORS.METAL_LIGHT : accent);
-    card.addChild(accentBar);
-
-    card.addChild(this.drawThumbnail(progress?.pathPreview?.(level), locked));
-
-    const textX = 14 + THUMB_W + 10;
-    const textW = CARD_W - textX - 8;
-    const title = new Text({
-      text: level.name.toUpperCase(),
-      style: {
-        fontFamily: UI_FONTS.HEADER,
-        fontSize: 13,
-        fill: locked ? UI_COLORS.TEXT_MUTED : UI_COLORS.WARNING,
-        stroke: { color: 0x000000, width: 2 },
-        fontWeight: 'bold',
-        letterSpacing: 0.5,
-        wordWrap: true,
-        wordWrapWidth: textW,
-        lineHeight: 15,
-      },
-    });
-    title.position.set(textX, 10);
-    card.addChild(title);
-
-    const tag = MetalUI.createMonoText(
-      isCustom ? 'CUSTOM' : level.difficulty.toUpperCase(),
-      10,
-      locked ? UI_COLORS.TEXT_MUTED : accent
+    card.cursor = locked ? 'default' : 'pointer';
+    card.position.set(
+      GRID_X + (index % GRID_COLS) * (CARD_W + GAP),
+      GRID_Y + Math.floor(index / GRID_COLS) * (CARD_H + GAP)
     );
-    tag.position.set(textX, 46);
-    card.addChild(tag);
 
-    const waves = MetalUI.createMonoText(
-      level.totalWaves === undefined ? 'ENDLESS' : `${level.totalWaves} WAVES`,
-      10,
-      UI_COLORS.TEXT_DIM
+    const bg = new Graphics();
+    card.addChild(bg);
+    const thumb = drawMapThumbnail(
+      level.map,
+      progress?.pathPreview?.(level),
+      THUMB_W,
+      CARD_H - 20,
+      locked
     );
-    waves.position.set(textX, 60);
-    card.addChild(waves);
+    thumb.position.set(10, 10);
+    card.addChild(thumb);
 
-    const status = levelCardStatus(level, progress);
-    const statusColor =
-      status.kind === 'locked'
-        ? UI_COLORS.ALERT
-        : status.kind === 'new'
-          ? UI_COLORS.READY
-          : UI_COLORS.WARNING;
-    const statusText = MetalUI.createMonoText(
-      status.text,
-      status.kind === 'stars' ? 15 : 10,
-      statusColor
+    const x = THUMB_W + 22;
+    const name = MetalUI.createText(
+      level.name,
+      22,
+      locked ? UI_COLORS.TEXT_MUTED : UI_COLORS.TEXT,
+      '700',
+      CARD_W - x - 8
     );
-    statusText.position.set(textX, status.kind === 'stars' ? 73 : 77);
-    card.addChild(statusText);
-
-    if (locked) {
-      card.alpha = 0.6;
-    }
-
-    const frame = new Graphics();
-    card.addChild(frame);
-    MetalUI.addCornerRivets(card, CARD_W, CARD_H, 4, false);
+    name.style.lineHeight = 22;
+    name.position.set(x, 9);
+    const kind = MetalUI.createText(
+      isCustom ? 'Your map' : level.difficulty,
+      17,
+      locked
+        ? UI_COLORS.TEXT_MUTED
+        : isCustom
+          ? UI_COLORS.RANGE
+          : DIFFICULTY_COLORS[level.difficulty]
+    );
+    kind.position.set(x, 57);
+    const waves = MetalUI.createText(wavesText(level), 16, UI_COLORS.TEXT_DIM, '400');
+    waves.position.set(x, 77);
+    card.addChild(name, kind, waves);
+    this.addStatus(card, level, x, progress);
 
     const setFocus = (on: boolean): void => {
-      frame.clear();
-      frame
-        .rect(0, 0, CARD_W, CARD_H)
-        .stroke(
-          on
-            ? { width: 3, color: locked ? UI_COLORS.TEXT_MUTED : UI_COLORS.WARNING }
-            : { width: 2, color: UI_COLORS.METAL_MID }
-        );
+      bg.clear()
+        .poly(cutRect(0, 0, CARD_W, CARD_H, 10))
+        .fill(on ? UI_COLORS.RAISED_HOVER : UI_COLORS.PANEL)
+        .stroke({
+          width: on ? 3 : 1.5,
+          color: on ? (locked ? UI_COLORS.LINE_BRIGHT : UI_COLORS.ACCENT) : UI_COLORS.LINE,
+        });
     };
     setFocus(false);
 
     const entry: CardEntry = { level, card, locked, setFocus };
-    card.on('pointerover', () => {
-      this.focusIndex = this.cards.indexOf(entry);
-      this.applyFocus();
-    });
-    card.on('pointerdown', event => {
+    card.on('pointerover', () => this.focus(this.cards.indexOf(entry)));
+    card.on('pointerdown', (event: FederatedPointerEvent) => {
       event.stopPropagation();
-      this.activate(entry);
+      // A finger can't point first: the first tap opens the briefing, the next one deploys
+      const wasFocused = this.cards[this.focusIndex] === entry;
+      this.focus(this.cards.indexOf(entry));
+      if (event.pointerType !== 'touch' || wasFocused) {
+        this.activate(entry);
+      }
     });
-
     if (isCustom) {
-      this.addCustomCardButtons(card, level.id);
+      this.addCustomCardButtons(card, level.id, x);
     }
     this.cardsLayer.addChild(card);
     this.cards.push(entry);
   }
 
-  /** Small map of the road: dark ground, path lines, red spawn and green camp. */
-  private drawThumbnail(preview: PathPreview | undefined, locked: boolean): Graphics {
-    const g = new Graphics();
-    const x0 = 14;
-    const y0 = (CARD_H - THUMB_H) / 2;
-    g.rect(x0, y0, THUMB_W, THUMB_H)
-      .fill(0x1f2418)
-      .stroke({ width: 1, color: UI_COLORS.METAL_LIGHT });
-    if (!preview || preview.segments.length === 0) {
-      return g;
+  private addStatus(
+    card: Container,
+    level: LevelData,
+    x: number,
+    progress?: LevelProgressInfo
+  ): void {
+    if (level.id.startsWith('custom_')) {
+      return; // Edit and delete sit there
     }
-    const scale = Math.min((THUMB_W - 8) / preview.width, (THUMB_H - 8) / preview.height);
-    const ox = x0 + (THUMB_W - preview.width * scale) / 2;
-    const oy = y0 + (THUMB_H - preview.height * scale) / 2;
-    const px = (x: number): number => ox + x * scale;
-    const py = (y: number): number => oy + y * scale;
-    for (const s of preview.segments) {
-      g.moveTo(px(s.a.x), py(s.a.y)).lineTo(px(s.b.x), py(s.b.y));
-    }
-    g.stroke({
-      width: Math.max(3, 50 * scale),
-      color: locked ? 0x555555 : 0x8a6a45,
-      cap: 'round',
-      join: 'round',
-    });
-    g.circle(px(preview.spawn.x), py(preview.spawn.y), 3.5).fill(0xcc3333);
-    g.rect(px(preview.camp.x) - 4, py(preview.camp.y) - 4, 8, 8).fill(0x44bb44);
-    return g;
-  }
-
-  /** Small EDIT / DEL buttons in the card's bottom-right corner (they stop the click reaching the card). */
-  private addCustomCardButtons(card: Container, levelId: string): void {
-    const edit = MetalUI.createMetalButton({
-      label: 'EDIT',
-      variant: 'neutral',
-      width: 44,
-      height: 20,
-      fontSize: 10,
-      onClick: () => this.onEditCustomCallback?.(levelId),
-    });
-    edit.position.set(CARD_W - 98, CARD_H - 26);
-    card.addChild(edit);
-
-    const del = MetalUI.createMetalButton({
-      label: 'DEL',
-      variant: 'danger',
-      width: 44,
-      height: 20,
-      fontSize: 10,
-      onClick: () => this.onDeleteCustomCallback?.(levelId),
-    });
-    del.position.set(CARD_W - 50, CARD_H - 26);
-    card.addChild(del);
-  }
-
-  private applyFocus(): void {
-    this.cards.forEach((entry, i) => {
-      entry.setFocus(i === this.focusIndex);
-    });
-    const focused = this.cards[this.focusIndex];
-    if (!focused) {
-      this.detailName.text = '';
-      this.detailText.text = '';
+    const status = levelCardStatus(level, progress);
+    if (status.kind === 'stars') {
+      card.addChild(drawStars(new Graphics(), x + 9, 109, status.stars, 3, 9));
       return;
     }
-    const prevId = focused.level.unlockConditions?.previousLevel;
-    const prevName = prevId ? this.lastLevels.find(l => l.id === prevId)?.name : undefined;
-    const detail = describeLevelDetail(focused.level, focused.locked, prevName);
-    this.detailName.text = detail.title;
-    this.detailText.text = detail.body;
+    const color = {
+      locked: UI_COLORS.TEXT_MUTED,
+      cleared: UI_COLORS.READY,
+      best: UI_COLORS.TEXT,
+      new: UI_COLORS.ACCENT,
+      stars: UI_COLORS.ACCENT,
+    }[status.kind];
+    const text = MetalUI.createText(status.text, 17, color, '700');
+    text.position.set(x, 100);
+    card.addChild(text);
   }
 
-  private activate(entry: CardEntry): void {
-    if (!entry.locked) {
+  /** Small buttons at the bottom of a custom map's card (they stop the click reaching the card). */
+  private addCustomCardButtons(card: Container, levelId: string, x: number): void {
+    const add = (
+      label: string,
+      variant: 'neutral' | 'danger',
+      dx: number,
+      onClick: () => void
+    ): void => {
+      const button = MetalUI.createMetalButton({
+        label,
+        variant,
+        width: 60,
+        height: 26,
+        fontSize: 16,
+        onClick,
+      });
+      button.position.set(x + dx, CARD_H - 34);
+      card.addChild(button);
+    };
+    add('EDIT', 'neutral', 0, () => this.onEditCustomCallback?.(levelId));
+    add('DELETE', 'danger', 66, () => this.onDeleteCustomCallback?.(levelId));
+  }
+
+  private focus(index: number): void {
+    this.focusIndex = index;
+    for (const [i, entry] of this.cards.entries()) {
+      entry.setFocus(i === index);
+    }
+    this.fillBriefing(this.cards[index]);
+  }
+
+  private fillBriefing(entry: CardEntry | undefined): void {
+    for (const child of this.side.removeChildren()) {
+      child.destroy({ children: true });
+    }
+    MetalUI.setEnabled(this.deployButton, entry !== undefined && !entry.locked);
+    if (!entry) {
+      return;
+    }
+    const { level, locked } = entry;
+    const prevId = level.unlockConditions?.previousLevel;
+    const prevName = prevId ? this.lastLevels.find(l => l.id === prevId)?.name : undefined;
+    const info = describeLevelDetail(level, locked, prevName);
+    const inner = SIDE_W - SIDE_PAD * 2;
+
+    const thumb = drawMapThumbnail(
+      level.map,
+      this.lastProgress?.pathPreview?.(level),
+      inner,
+      Math.round(inner * 0.72),
+      locked
+    );
+    thumb.position.set(SIDE_PAD, SIDE_PAD);
+    this.side.addChild(thumb);
+
+    let y = SIDE_PAD + Math.round(inner * 0.72) + 14;
+    const add = (text: Text, gap: number): void => {
+      text.position.set(SIDE_PAD, y);
+      this.side.addChild(text);
+      y += text.height + gap;
+    };
+    add(MetalUI.createText(info.title, 30, UI_COLORS.TEXT, '700', inner), 4);
+    add(MetalUI.createText(info.description, 18, UI_COLORS.TEXT_DIM, '400', inner), 14);
+
+    info.facts.forEach(([label, value], i) => {
+      const x = SIDE_PAD + (i * inner) / 3;
+      const labelText = MetalUI.createText(label, 15, UI_COLORS.TEXT_MUTED);
+      labelText.position.set(x, y);
+      const valueText = MetalUI.createText(value, 24, UI_COLORS.TEXT, '700');
+      valueText.position.set(x, y + 16);
+      this.side.addChild(labelText, valueText);
+    });
+    y += 58;
+
+    if (info.advice) {
+      const signature = LEVEL_THEMES[level.id]?.signature;
+      if (signature && !locked) {
+        const face = zombieIcon(signature);
+        face.scale.set(face.scale.x * 1.35);
+        face.position.set(SIDE_PAD + 18, y + 26);
+        this.side.addChild(face);
+      }
+      const indent = signature && !locked ? 46 : 0;
+      const advice = MetalUI.createText(
+        info.advice,
+        18,
+        locked ? UI_COLORS.ALERT : UI_COLORS.ACCENT,
+        '600',
+        inner - indent
+      );
+      advice.position.set(SIDE_PAD + indent, y);
+      this.side.addChild(advice);
+    }
+  }
+
+  private activate(entry: CardEntry | undefined): void {
+    if (entry && !entry.locked) {
       this.onLevelSelectCallback?.(entry.level.id);
     }
   }
 
   /** Keyboard control while the screen is up. Returns true when the key was used. */
   public handleKey(key: string): boolean {
-    const count = this.cards.length;
     const move = (delta: number): void => {
-      if (count === 0) return;
-      const from = Math.max(0, this.focusIndex);
-      this.focusIndex = Math.min(count - 1, Math.max(0, from + delta));
-      this.applyFocus();
+      if (this.cards.length > 0) {
+        const from = Math.max(0, this.focusIndex);
+        this.focus(Math.min(this.cards.length - 1, Math.max(0, from + delta)));
+      }
     };
     switch (key) {
       case 'ArrowRight':
@@ -419,14 +388,16 @@ export class LevelSelectMenu extends UIComponent {
         move(-GRID_COLS);
         return true;
       case 'Enter':
-      case ' ': {
-        const entry = this.cards[this.focusIndex];
-        if (entry) this.activate(entry);
+      case ' ':
+        this.activate(this.cards[this.focusIndex]);
         return true;
-      }
+      case 'c':
+      case 'C':
+        this.onCampCallback?.();
+        return true;
       case 'Escape':
       case 'Backspace':
-        this.onBackClicked();
+        this.onBackCallback?.();
         return true;
       case 'PageDown':
         if (this.nextButton.visible) this.goToPage(this.page + 1);
@@ -440,11 +411,7 @@ export class LevelSelectMenu extends UIComponent {
   }
 
   public update(_deltaTime: number): void {
-    // Level select is static
-  }
-
-  private onBackClicked(): void {
-    this.onBackCallback?.();
+    // Static
   }
 
   public setLevelSelectCallback(callback: (levelId: string) => void): void {
@@ -455,6 +422,10 @@ export class LevelSelectMenu extends UIComponent {
     this.onBackCallback = callback;
   }
 
+  public setCampCallback(callback: () => void): void {
+    this.onCampCallback = callback;
+  }
+
   public setEditCustomCallback(callback: (levelId: string) => void): void {
     this.onEditCustomCallback = callback;
   }
@@ -462,4 +433,51 @@ export class LevelSelectMenu extends UIComponent {
   public setDeleteCustomCallback(callback: (levelId: string) => void): void {
     this.onDeleteCustomCallback = callback;
   }
+}
+
+/** The level's road over its own ground colours, with the gate in red and the camp in green. */
+function drawMapThumbnail(
+  map: string,
+  preview: PathPreview | undefined,
+  width: number,
+  height: number,
+  locked: boolean
+): Graphics {
+  const theme = mapTheme(map);
+  const g = new Graphics();
+  g.rect(0, 0, width, height).fill(theme.ground.base);
+  if (preview && preview.segments.length > 0) {
+    const pad = 8;
+    const scale = Math.min((width - pad * 2) / preview.width, (height - pad * 2) / preview.height);
+    const ox = (width - preview.width * scale) / 2;
+    const oy = (height - preview.height * scale) / 2;
+    const px = (x: number): number => ox + x * scale;
+    const py = (y: number): number => oy + y * scale;
+    const road = Math.max(4, 54 * scale);
+    for (const [extra, color] of [
+      [3, theme.road.edge],
+      [0, theme.road.surface],
+    ]) {
+      for (const s of preview.segments) {
+        g.moveTo(px(s.a.x), py(s.a.y)).lineTo(px(s.b.x), py(s.b.y));
+      }
+      g.stroke({ width: road + extra, color, cap: 'round', join: 'round' });
+    }
+    const dot = Math.max(4, width / 34);
+    g.circle(px(preview.spawn.x), py(preview.spawn.y), dot).fill(UI_COLORS.ALERT);
+    g.circle(px(preview.camp.x), py(preview.camp.y), dot).fill(UI_COLORS.READY);
+  }
+  if (locked) {
+    g.rect(0, 0, width, height).fill({ color: UI_COLORS.INK, alpha: 0.62 });
+    const cx = width / 2;
+    const cy = height / 2;
+    g.roundRect(cx - 12, cy - 3, 24, 19, 3).fill(UI_COLORS.TEXT_MUTED);
+    g.moveTo(cx - 7, cy - 3)
+      .lineTo(cx - 7, cy - 9)
+      .arc(cx, cy - 9, 7, Math.PI, 0)
+      .lineTo(cx + 7, cy - 3)
+      .stroke({ width: 4, color: UI_COLORS.TEXT_MUTED });
+  }
+  g.rect(0, 0, width, height).stroke({ width: 1.5, color: UI_COLORS.LINE });
+  return g;
 }

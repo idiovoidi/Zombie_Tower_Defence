@@ -11,7 +11,13 @@
  * splash shapes. Use it to compare levels and spot outliers, then confirm by playing.
  */
 
-import { TOWER_MAX_LEVEL } from '../../src/config/balanceConstants';
+import {
+  priceForCopy,
+  sludgePoolStats,
+  TOWER_MAX_LEVEL,
+  waveClearBonus,
+} from '../../src/config/balanceConstants';
+import { CLOAK, COMBOS, comboFor, hitMultiplier } from '../../src/config/combos';
 import { GameConfig } from '../../src/config/gameConfig';
 import {
   calculateGrenadeBlastRadius,
@@ -25,6 +31,7 @@ import {
   convertToZombieType,
   getDamageModifier,
 } from '../../src/config/zombieResistances';
+import { zombieType } from '../../src/config/zombieTypes';
 import {
   distToSegment,
   effectiveDps,
@@ -37,6 +44,8 @@ import type { LevelData } from '../../src/managers/LevelManager';
 import { MapManager } from '../../src/managers/MapManager';
 import { TowerSiegeManager } from '../../src/managers/TowerSiegeManager';
 import { WaveManager } from '../../src/managers/WaveManager';
+import { BurnState } from '../../src/objects/zombies/BurnState';
+import { MarkState } from '../../src/objects/zombies/MarkState';
 import { ensurePathGraph, pathGraphToSegments, resolveRandomPath } from '../../src/path/pathGraph';
 import { EventBus } from '../../src/utils/EventBus';
 import { createSeededRandom } from '../../src/utils/seededRandom';
@@ -53,42 +62,8 @@ const MAX_WAVE_MS = 20 * 60 * 1000;
 const PATH_CLEARANCE = 50; // same rule as tower placement
 const TOWER_SPACING = 60;
 const SPOT_STEP = 20;
-const BURN_DAMAGE = 45; // BurnState: 15/s for 3 s (combat model; buy values use buildValue)
+const BURN_DAMAGE = BurnState.DAMAGE_PER_SECOND * (BurnState.BURN_MS / 1000);
 const BOSS_MAX_CALLS = 5;
-
-const SPEEDS: Record<string, number> = {
-  Basic: 25,
-  Fast: 50,
-  Tank: 12.5,
-  Armored: 20,
-  Swarm: 30,
-  Stealth: 35,
-  Mechanical: 27.5,
-  Boss: 9,
-  NecroTank: 10,
-};
-const REWARDS: Record<string, number> = {
-  Basic: 5,
-  Fast: 8,
-  Tank: 25,
-  Armored: 15,
-  Swarm: 3,
-  Stealth: 12,
-  Mechanical: 20,
-  Boss: 75,
-  NecroTank: 200,
-};
-const CAMP_DAMAGE: Record<string, number> = {
-  Basic: 1,
-  Fast: 1,
-  Tank: 5,
-  Armored: 3,
-  Swarm: 1,
-  Stealth: 2,
-  Mechanical: 4,
-  Boss: 10,
-  NecroTank: 8,
-};
 
 const SIM_TOWER_TYPES = [
   'MachineGun',
@@ -128,6 +103,8 @@ class SimZombie {
   public timer = 0;
   public calls = 0;
   public nextAbilityMs: number;
+  public readonly marks = new MarkState();
+  public revealedMs = 0;
   constructor(
     public readonly type: string,
     public health: number,
@@ -137,6 +114,13 @@ class SimZombie {
     rng: Rng
   ) {
     this.nextAbilityMs = type === 'Boss' ? 10000 + rng() * 4000 : 8000 + rng() * 4000;
+  }
+  hiddenFrom(p: Point): boolean {
+    return (
+      this.type === 'Stealth' &&
+      this.revealedMs <= 0 &&
+      (p.x - this.position.x) ** 2 + (p.y - this.position.y) ** 2 > CLOAK.SPOT_RANGE ** 2
+    );
   }
   getType(): string {
     return this.type;
@@ -157,7 +141,8 @@ class SimTower {
   public fireRate = 0;
   constructor(
     public readonly type: string,
-    public readonly position: Point
+    public readonly position: Point,
+    public readonly paid: number
   ) {
     this.maxHealth = getTowerStats(type)?.health ?? 100;
     this.health = this.maxHealth;
@@ -181,7 +166,7 @@ class SimTower {
     this.health = this.maxHealth;
   }
   invested(): number {
-    let total = getTowerStats(this.type)?.cost ?? 0;
+    let total = this.paid;
     for (let i = 1; i < this.level; i++) total += calculateUpgradeCost(this.type, i);
     return total;
   }
@@ -221,6 +206,8 @@ export interface SimOptions {
   maxTowers?: number;
   /** Highest level the player upgrades to (default: max). */
   maxLevel?: number;
+  /** Only these tower types (default: all), to test one-tower strategies. */
+  types?: readonly string[];
   /** Try another zombie health growth per wave instead of the level's (0.2 = +20% per wave). */
   healthGrowth?: number;
 }
@@ -241,6 +228,10 @@ export interface SimResult {
   killed: number;
   /** Money left unspent at the end. */
   bank: number;
+  /** Damage dealt per tower type. */
+  damageBy: Record<string, number>;
+  /** Towers standing at the end, per type. */
+  builtBy: Record<string, number>;
 }
 
 export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
@@ -295,6 +286,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   );
   const waves = new WaveManager();
   waves.setBaseDifficulty(WaveManager.DIFFICULTY_SCALE[level.difficulty]);
+  waves.setLevel(level.id);
   const totalWaves = level.totalWaves ?? 30;
   const siege = new TowerSiegeManager(EventBus.getInstance());
 
@@ -351,11 +343,12 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       const options: Option[] = [];
       for (const type of SIM_TOWER_TYPES) {
         if (towers.length >= (opts.maxTowers ?? Number.POSITIVE_INFINITY)) break;
-        const cost = getTowerStats(type)?.cost ?? 0;
+        if (opts.types && !opts.types.includes(type)) continue;
+        const cost = priceForCopy(getTowerStats(type)?.cost ?? 0, typeCount(type));
         const ranked = topFree(type, opts.spotChoice);
         if (ranked.length === 0) continue;
         const pick = ranked[Math.floor(rng() * ranked.length)];
-        const variety = 1 / (1 + 0.25 * typeCount(type));
+        const variety = 1 / (1 + 0.2 * typeCount(type));
         let value = effectiveDps(type, 1, null) * pick.c * variety;
         if (type === 'Sludge') {
           // Slowing is worth a share of the damage already covering that stretch
@@ -368,7 +361,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
           cost,
           value,
           apply: () => {
-            towers.push(new SimTower(type, pick.p));
+            towers.push(new SimTower(type, pick.p, cost));
           },
         });
       }
@@ -399,13 +392,41 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   };
 
   // ---- combat helpers ----
+  let zombies: SimZombie[] = [];
+  const damageBy: Record<string, number> = {};
+  const strike = (z: SimZombie, amount: number, by: string): void => {
+    damageBy[by] = (damageBy[by] ?? 0) + Math.min(amount, Math.max(0, z.health));
+    z.health -= amount;
+    z.revealedMs = CLOAK.REVEAL_MS;
+  };
+  const resistance = (z: SimZombie, towerType: string): number =>
+    towerType === 'Sludge'
+      ? 1
+      : getDamageModifier(convertToZombieType(z.type), convertToTowerType(towerType));
+  /** Same rules as objects/dealDamage. */
   const hit = (z: SimZombie, towerType: string, amount: number): void => {
     if (z.dead) return;
-    const mod =
-      towerType === 'Sludge'
-        ? 1
-        : getDamageModifier(convertToZombieType(z.type), convertToTowerType(towerType));
-    z.health -= amount * mod;
+    const combo = comboFor(towerType, z.marks);
+    const dealt = amount * hitMultiplier(resistance(z, towerType), combo);
+    strike(z, dealt, towerType);
+    if (towerType === 'Tesla') {
+      const elite = zombieType(z.type).elite ? COMBOS.ELITE_STUN : 1;
+      z.marks.stun((combo ? COMBOS.SHOCK_STUN_MS : COMBOS.STUN_MS) * elite);
+    } else if (towerType === 'Grenade') {
+      z.marks.crack();
+    }
+    if (combo?.kind === 'flare') {
+      z.marks.clearSlime();
+      for (const other of nearby(zombies, z.position, COMBOS.FLARE_RADIUS)) {
+        if (other === z) continue;
+        other.marks.clearSlime();
+        strike(
+          other,
+          dealt * COMBOS.FLARE_SPLASH * resistance(other, 'Flame') + BURN_DAMAGE,
+          'Flame'
+        );
+      }
+    }
   };
   const nearby = (zs: SimZombie[], p: Point, r: number): SimZombie[] =>
     zs.filter(z => !z.dead && (z.position.x - p.x) ** 2 + (z.position.y - p.y) ** 2 <= r * r);
@@ -415,6 +436,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
     y: number;
     r: number;
     slow: number;
+    dps: number;
     leftMs: number;
   }
 
@@ -422,25 +444,16 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   for (wave = 1; wave <= totalWaves; wave++) {
     spend();
     const startLives = lives;
-    // Build the wave the same way ZombieManager.startWave does
-    const order: Array<{ type: string; intervalMs: number }> = [];
-    for (const g of waves.getZombiesForWave(wave)) {
-      const n = waves.calculateZombieCount(g.count, wave, g.type);
-      const interval = waves.calculateSpawnRate(g.spawnInterval, wave, g.type) * 1000;
-      for (let i = 0; i < n; i++) order.push({ type: g.type, intervalMs: interval });
+    const queue: Array<{ type: string; at: number; route: Route }> = [];
+    for (const squad of waves.getSquads(wave)) {
+      const route = routes[Math.floor(rng() * routes.length)];
+      for (let i = 0; i < squad.count; i++) {
+        queue.push({ type: squad.type, at: squad.atMs + i * squad.gapMs, route });
+      }
     }
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    const queue: Array<{ type: string; at: number }> = [];
-    let delay = 0;
-    for (const o of order) {
-      queue.push({ type: o.type, at: delay });
-      delay += o.intervalMs;
-    }
+    queue.sort((a, b) => a.at - b.at);
 
-    const zombies: SimZombie[] = [];
+    zombies = [];
     const corpses: Point[] = [];
     const pools: Pool[] = [];
     const makeZombie = (type: string, route: Route, from = 0): SimZombie => {
@@ -449,7 +462,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
         type,
         hp,
         hp,
-        (SPEEDS[type] ?? 25) * (0.85 + rng() * 0.3),
+        zombieType(type).speed * (0.85 + rng() * 0.3),
         route,
         rng
       );
@@ -466,13 +479,15 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       t += STEP_MS;
       while (queue.length > 0 && queue[0].at <= t) {
         const q = queue.shift();
-        if (q) makeZombie(q.type, routes[Math.floor(rng() * routes.length)]);
+        if (q) makeZombie(q.type, q.route);
       }
 
       // Move, abilities
       for (const z of zombies) {
         if (z.dead) continue;
-        z.travelled += z.speed * (1 - z.slow) * (STEP_MS / 1000);
+        z.marks.update(STEP_MS);
+        z.revealedMs -= STEP_MS;
+        if (!z.marks.stunned) z.travelled += z.speed * (1 - z.slow) * (STEP_MS / 1000);
         z.route.at(z.travelled, z.position);
         z.slow = 0;
         if (z.type === 'Boss' || z.type === 'NecroTank') {
@@ -503,14 +518,18 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
         }
         if (z.travelled >= z.route.length) {
           z.dead = true;
-          lives -= CAMP_DAMAGE[z.type] ?? 1;
+          lives -= zombieType(z.type).campDamage;
         }
       }
 
       // Sludge pools slow
       for (const pool of pools) {
         pool.leftMs -= STEP_MS;
-        for (const z of nearby(zombies, pool, pool.r)) z.slow = Math.max(z.slow, pool.slow);
+        for (const z of nearby(zombies, pool, pool.r)) {
+          z.slow = Math.max(z.slow, pool.slow);
+          z.marks.slime();
+          strike(z, (pool.dps * STEP_MS) / 1000, 'Sludge');
+        }
       }
       for (let i = pools.length - 1; i >= 0; i--) if (pools[i].leftMs <= 0) pools.splice(i, 1);
 
@@ -521,7 +540,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
         let target: SimZombie | null = null;
         let best = tw.range * tw.range;
         for (const z of zombies) {
-          if (z.dead) continue;
+          if (z.dead || z.hiddenFrom(tw.position)) continue;
           const d = (z.position.x - tw.position.x) ** 2 + (z.position.y - tw.position.y) ** 2;
           if (d <= best) {
             best = d;
@@ -576,15 +595,15 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
             hit(target, tw.type, tw.damage + BURN_DAMAGE);
             break;
           case 'Sludge': {
-            const level = tw.level;
+            const pool = sludgePoolStats(tw.level);
             pools.push({
               x: target.position.x,
               y: target.position.y,
-              r: 35 + (level - 1) * 3,
-              slow: 0.1 + (level - 1) * 0.075,
-              leftMs: 4000 + ([0, 1000, 1000, 2000, 3000][level - 1] ?? 0),
+              r: pool.radius,
+              slow: pool.slow,
+              dps: tw.damage,
+              leftMs: pool.durationMs,
             });
-            if (tw.damage > 0) hit(target, tw.type, tw.damage);
             break;
           }
           default:
@@ -596,7 +615,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       for (const z of zombies) {
         if (!z.dead && z.health <= 0) {
           z.dead = true;
-          money += REWARDS[z.type] ?? 5;
+          money += zombieType(z.type).reward;
           killed++;
           corpses.push({ x: z.position.x, y: z.position.y });
         }
@@ -624,7 +643,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       worstWave = wave;
     }
     if (lives <= 0) break;
-    money += 50 + wave * 10;
+    money += waveClearBonus(wave);
   }
 
   ZombieStats.setWaveHealthGrowth(previousGrowth);
@@ -642,5 +661,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
     spawned,
     killed,
     bank: money,
+    damageBy,
+    builtBy: Object.fromEntries(SIM_TOWER_TYPES.map(type => [type, typeCount(type)])),
   };
 }

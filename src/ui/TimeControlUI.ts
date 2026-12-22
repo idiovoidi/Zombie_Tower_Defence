@@ -1,271 +1,91 @@
-import { Container, Graphics, Text } from 'pixi.js';
-import { UI_COLORS, UI_FONTS } from '../config/uiTheme';
+import { Container, Graphics, type Text } from 'pixi.js';
+import { UI_COLORS } from '../config/uiTheme';
 import {
   type TimeControlManager,
   type TimeControlState,
   TimeSpeed,
 } from '../managers/TimeControlManager';
-import { TextureGenerator } from '../utils/textureGenerator';
 import { MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
-/**
- * TimeControlUI — apocalyptic command strip for pause / speed.
- */
-/** The bits of the sound manager the rail needs (kept structural so the UI doesn't own audio). */
-interface SoundToggle {
-  isMuted(): boolean;
-  toggleMute(): boolean;
-  onMuteChange(listener: (muted: boolean) => void): void;
+const SIZE = 34;
+const GAP = 3;
+
+interface SpeedButton extends Container {
+  bg: Graphics;
+  labelText: Text;
 }
 
+const SPEEDS: ReadonlyArray<[string, TimeSpeed]> = [
+  ['½x', TimeSpeed.SLOW],
+  ['1x', TimeSpeed.NORMAL],
+  ['2x', TimeSpeed.FAST],
+  ['4x', TimeSpeed.VERY_FAST],
+];
+
+/** Pause and four speeds, in one strip on the bottom bar. */
 export class TimeControlUI extends UIComponent {
-  private timeControlManager: TimeControlManager;
-  private pauseButton!: Container & { bg: Graphics; labelText: Text };
-  private slowSpeedButton!: Container & { bg: Graphics; labelText: Text };
-  private normalSpeedButton!: Container & { bg: Graphics; labelText: Text };
-  private fastSpeedButton!: Container & { bg: Graphics; labelText: Text };
-  private veryFastSpeedButton!: Container & { bg: Graphics; labelText: Text };
-  private soundButton: (Container & { bg: Graphics; labelText: Text }) | null = null;
-  private readonly sound: SoundToggle | null;
-  private readonly onSettings: (() => void) | null;
-  private statusText!: Text;
-  private buttonSize = 36;
-  private buttonSpacing = 6;
-  private railPadding = 6;
+  public static readonly WIDTH = (SPEEDS.length + 1) * SIZE + SPEEDS.length * GAP;
+  private readonly pauseButton: SpeedButton;
+  private readonly pauseGlyph = new Graphics();
+  private readonly speedButtons: Array<{ button: SpeedButton; speed: TimeSpeed }> = [];
 
-  constructor(
-    timeControlManager: TimeControlManager,
-    sound: SoundToggle | null = null,
-    onSettings: (() => void) | null = null
-  ) {
+  constructor(timeControlManager: TimeControlManager) {
     super();
-    this.timeControlManager = timeControlManager;
-    this.sound = sound;
-    this.onSettings = onSettings;
-    this.createUI();
-    this.sound?.onMuteChange(() => this.paintSoundButton());
-
-    this.timeControlManager.setOnStateChangeCallback(state => {
-      this.updateUI(state);
+    this.pauseButton = this.addButton('', 0, () => timeControlManager.togglePause());
+    this.pauseButton.label = 'pause-button';
+    this.pauseButton.addChild(this.pauseGlyph);
+    SPEEDS.forEach(([label, speed], i) => {
+      const button = this.addButton(label, i + 1, () => timeControlManager.setSpeed(speed));
+      this.speedButtons.push({ button, speed });
     });
+    timeControlManager.setOnStateChangeCallback(state => this.paint(state));
+    this.paint(timeControlManager.getState());
   }
 
-  private createUI(): void {
-    const count = this.getButtonCount();
-    const railWidth =
-      this.railPadding * 2 + count * this.buttonSize + (count - 1) * this.buttonSpacing;
-    const railHeight = this.buttonSize + this.railPadding * 2 + 18;
-
-    const rail = new Container();
-    const metal = TextureGenerator.createCorrugatedMetal(railWidth, railHeight);
-    metal.alpha = 0.95;
-    rail.addChild(metal);
-
-    const frame = new Graphics();
-    frame.rect(0, 0, railWidth, railHeight).stroke({ width: 2, color: UI_COLORS.METAL_DARK });
-    rail.addChild(frame);
-
-    const caution = MetalUI.createCautionStripe(railWidth, 3);
-    rail.addChild(caution);
-
-    MetalUI.addCornerRivets(rail, railWidth, railHeight, 3, false);
-    this.addChild(rail);
-
-    const y = this.railPadding + 2;
-    let x = this.railPadding;
-
-    this.pauseButton = MetalUI.createControlButton('II', this.buttonSize, () => {
-      this.timeControlManager.togglePause();
+  private addButton(label: string, index: number, onClick: () => void): SpeedButton {
+    const button = new Container() as SpeedButton;
+    button.eventMode = 'static';
+    button.cursor = 'pointer';
+    button.bg = new Graphics();
+    button.labelText = MetalUI.createText(label, 18, UI_COLORS.TEXT, '700');
+    button.labelText.anchor.set(0.5);
+    button.labelText.position.set(SIZE / 2, SIZE / 2);
+    button.addChild(button.bg, button.labelText);
+    button.position.set(index * (SIZE + GAP), 0);
+    button.on('pointerdown', event => {
+      event.stopPropagation();
+      onClick();
     });
-    this.pauseButton.position.set(x, y);
-    this.addChild(this.pauseButton);
-    x += this.buttonSize + this.buttonSpacing;
-
-    this.slowSpeedButton = MetalUI.createControlButton('.5', this.buttonSize, () => {
-      this.timeControlManager.setSpeed(TimeSpeed.SLOW);
-    });
-    this.slowSpeedButton.position.set(x, y);
-    this.addChild(this.slowSpeedButton);
-    x += this.buttonSize + this.buttonSpacing;
-
-    this.normalSpeedButton = MetalUI.createControlButton('1x', this.buttonSize, () => {
-      this.timeControlManager.setSpeed(TimeSpeed.NORMAL);
-    });
-    this.normalSpeedButton.position.set(x, y);
-    this.addChild(this.normalSpeedButton);
-    x += this.buttonSize + this.buttonSpacing;
-
-    this.fastSpeedButton = MetalUI.createControlButton('2x', this.buttonSize, () => {
-      this.timeControlManager.setSpeed(TimeSpeed.FAST);
-    });
-    this.fastSpeedButton.position.set(x, y);
-    this.addChild(this.fastSpeedButton);
-    x += this.buttonSize + this.buttonSpacing;
-
-    this.veryFastSpeedButton = MetalUI.createControlButton('4x', this.buttonSize, () => {
-      this.timeControlManager.setSpeed(TimeSpeed.VERY_FAST);
-    });
-    this.veryFastSpeedButton.position.set(x, y);
-    this.addChild(this.veryFastSpeedButton);
-
-    if (this.sound) {
-      x += this.buttonSize + this.buttonSpacing;
-      const sound = this.sound;
-      this.soundButton = MetalUI.createControlButton('SND', this.buttonSize, () => {
-        sound.toggleMute();
-      });
-      this.soundButton.labelText.style.fontSize = 11;
-      this.soundButton.position.set(x, y);
-      this.addChild(this.soundButton);
-      this.paintSoundButton();
-    }
-
-    if (this.onSettings) {
-      x += this.buttonSize + this.buttonSpacing;
-      const openSettings = this.onSettings;
-      const settingsButton = MetalUI.createControlButton('OPT', this.buttonSize, openSettings);
-      settingsButton.labelText.style.fontSize = 11;
-      settingsButton.position.set(x, y);
-      this.addChild(settingsButton);
-    }
-
-    this.statusText = new Text({
-      text: '',
-      style: {
-        fontSize: 10,
-        fill: UI_COLORS.TEXT_DIM,
-        fontFamily: UI_FONTS.MONO,
-        fontWeight: 'bold',
-        letterSpacing: 1,
-      },
-    });
-    this.statusText.position.set(this.railPadding, this.buttonSize + this.railPadding + 4);
-    this.addChild(this.statusText);
-
-    this.updateUI(this.timeControlManager.getState());
+    MetalUI.padHitArea(button, SIZE, SIZE, GAP / 2, 14);
+    this.addChild(button);
+    return button;
   }
 
-  private updateUI(state: TimeControlState): void {
-    this.updateButtonVisuals(state);
-    this.updateStatusText(state);
-  }
-
-  private paintButton(
-    button: Container & { bg: Graphics; labelText: Text },
-    active: boolean,
-    activeFill: number = UI_COLORS.BUTTON_ACTIVE,
-    activeBorder: number = UI_COLORS.READY
-  ): void {
-    if (active) {
-      MetalUI.paintControlButton(button.bg, this.buttonSize, activeFill, activeBorder);
-      button.labelText.style.fill = UI_COLORS.WARNING;
-    } else {
-      MetalUI.paintControlButton(
-        button.bg,
-        this.buttonSize,
-        UI_COLORS.BUTTON_IDLE,
-        UI_COLORS.METAL_LIGHT
-      );
-      button.labelText.style.fill = UI_COLORS.TEXT;
-    }
-  }
-
-  private updateButtonVisuals(state: TimeControlState): void {
+  private paint(state: TimeControlState): void {
+    this.paintButton(this.pauseButton, state.isPaused);
+    const glyph = state.isPaused ? UI_COLORS.INK : UI_COLORS.TEXT;
+    this.pauseGlyph.clear();
     if (state.isPaused) {
-      MetalUI.paintControlButton(
-        this.pauseButton.bg,
-        this.buttonSize,
-        UI_COLORS.PAUSED,
-        UI_COLORS.PAUSED_BORDER
-      );
-      if (this.pauseButton.labelText.text !== '>') {
-        this.pauseButton.labelText.text = '>';
-      }
-      this.pauseButton.labelText.style.fill = UI_COLORS.WARNING;
+      this.pauseGlyph.poly([12, 9, 25, 17, 12, 25]).fill(glyph);
     } else {
-      MetalUI.paintControlButton(
-        this.pauseButton.bg,
-        this.buttonSize,
-        UI_COLORS.BUTTON_IDLE,
-        UI_COLORS.METAL_LIGHT
-      );
-      if (this.pauseButton.labelText.text !== 'II') {
-        this.pauseButton.labelText.text = 'II';
-      }
-      this.pauseButton.labelText.style.fill = UI_COLORS.TEXT;
+      this.pauseGlyph.rect(11, 10, 4, 14).rect(19, 10, 4, 14).fill(glyph);
     }
-
-    this.paintButton(this.slowSpeedButton, !state.isPaused && state.speed === TimeSpeed.SLOW);
-    this.paintButton(this.normalSpeedButton, !state.isPaused && state.speed === TimeSpeed.NORMAL);
-    this.paintButton(this.fastSpeedButton, !state.isPaused && state.speed === TimeSpeed.FAST);
-    this.paintButton(
-      this.veryFastSpeedButton,
-      !state.isPaused && state.speed === TimeSpeed.VERY_FAST
-    );
-  }
-
-  private updateStatusText(state: TimeControlState): void {
-    if (state.isPaused) {
-      const next = state.isPlacementPause ? 'PAUSED · PLACE' : 'PAUSED';
-      if (this.statusText.text !== next) {
-        this.statusText.text = next;
-      }
-      this.statusText.style.fill = UI_COLORS.PAUSED_BORDER;
-      return;
-    }
-
-    switch (state.speed) {
-      case TimeSpeed.SLOW:
-        if (this.statusText.text !== '0.5x') {
-          this.statusText.text = '0.5x';
-        }
-        this.statusText.style.fill = UI_COLORS.RANGE;
-        break;
-      case TimeSpeed.FAST:
-        if (this.statusText.text !== '2x') {
-          this.statusText.text = '2x';
-        }
-        this.statusText.style.fill = UI_COLORS.WARNING;
-        break;
-      case TimeSpeed.VERY_FAST:
-        if (this.statusText.text !== '4x') {
-          this.statusText.text = '4x';
-        }
-        this.statusText.style.fill = 0xff6600;
-        break;
-      default:
-        if (this.statusText.text !== '') {
-          this.statusText.text = '';
-        }
-        break;
+    for (const { button, speed } of this.speedButtons) {
+      this.paintButton(button, !state.isPaused && state.speed === speed);
     }
   }
 
-  /** Sound button: lit with SND while sound is on, dim with OFF when muted (also follows the V key). */
-  private paintSoundButton(): void {
-    if (!this.soundButton || !this.sound) {
-      return;
-    }
-    const muted = this.sound.isMuted();
-    this.soundButton.labelText.text = muted ? 'OFF' : 'SND';
-    this.paintButton(this.soundButton, !muted);
-  }
-
-  private getButtonCount(): number {
-    return 5 + (this.sound ? 1 : 0) + (this.onSettings ? 1 : 0);
-  }
-
-  public getControlWidth(): number {
-    const count = this.getButtonCount();
-    return this.railPadding * 2 + count * this.buttonSize + (count - 1) * this.buttonSpacing;
-  }
-
-  public getControlHeight(): number {
-    return this.buttonSize + this.railPadding * 2 + 18;
+  private paintButton(button: SpeedButton, active: boolean): void {
+    button.bg
+      .clear()
+      .rect(0, 0, SIZE, SIZE)
+      .fill(active ? UI_COLORS.ACCENT : UI_COLORS.RAISED)
+      .stroke({ width: 1, color: active ? 0x7d5216 : UI_COLORS.LINE });
+    button.labelText.style.fill = active ? UI_COLORS.INK : UI_COLORS.TEXT;
   }
 
   public update(_deltaTime: number): void {
-    // Event-driven updates only
+    // Event driven
   }
 }

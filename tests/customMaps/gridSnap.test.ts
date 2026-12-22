@@ -1,9 +1,4 @@
-import {
-  appendSnappedWaypoint,
-  removeLastWaypoint,
-  snapToGrid,
-  snapWaypoint,
-} from '../../src/customMaps/gridSnap';
+import { snapToGrid, snapWaypoint } from '../../src/customMaps/gridSnap';
 import { CUSTOM_MAP_DEFAULT_CELL_SIZE } from '../../src/customMaps/types';
 
 describe('gridSnap', () => {
@@ -29,25 +24,5 @@ describe('gridSnap', () => {
       x: 1024,
       y: 0,
     });
-  });
-
-  test('appendSnappedWaypoint skips duplicate consecutive points', () => {
-    const first = appendSnappedWaypoint([], 10, 10, 32);
-    expect(first).toHaveLength(1);
-    const same = appendSnappedWaypoint(first, 10, 10, 32);
-    expect(same).toHaveLength(1);
-    const next = appendSnappedWaypoint(first, 80, 80, 32);
-    expect(next).toHaveLength(2);
-  });
-
-  test('removeLastWaypoint pops last point', () => {
-    expect(removeLastWaypoint([])).toEqual([]);
-    expect(removeLastWaypoint([{ x: 1, y: 2 }])).toEqual([]);
-    expect(
-      removeLastWaypoint([
-        { x: 1, y: 2 },
-        { x: 3, y: 4 },
-      ])
-    ).toEqual([{ x: 1, y: 2 }]);
   });
 });

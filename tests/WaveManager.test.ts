@@ -193,16 +193,6 @@ describe('WaveManager', () => {
       // Base 2500 + 5*15 = 2575
       expect(health).toBe(2575);
     });
-
-    test('should calculate correct damage for Basic Zombie', () => {
-      const damage = waveManager.calculateZombieDamage(GameConfig.ZOMBIE_TYPES.BASIC, 1);
-      expect(damage).toBe(11); // 10 + (1 * 1.5) * 1.0 = 11.5, floored to 11
-    });
-
-    test('should calculate correct damage for Tank Zombie on a later wave', () => {
-      const damage = waveManager.calculateZombieDamage(GameConfig.ZOMBIE_TYPES.TANK, 5);
-      expect(damage).toBe(32); // 25 + 5 * 1.5 = 32.5 -> 32
-    });
   });
 
   describe('Scaling Functions', () => {
@@ -241,27 +231,30 @@ describe('WaveManager', () => {
     });
   });
 
-  describe('Wave Zombie Creation', () => {
-    test('should create zombies for current wave', () => {
-      const zombies = waveManager.createWaveZombies();
-      expect(zombies.length).toBeGreaterThan(0); // Should create some zombies
+  describe('Squads', () => {
+    test('a wave from the shared table spawns exactly the counts it lists', () => {
+      for (const wave of [1, 6]) {
+        const spawned = new Map<string, number>();
+        for (const { type, count } of waveManager.getSquads(wave)) {
+          spawned.set(type, (spawned.get(type) ?? 0) + count);
+        }
+        const listed = new Map<string, number>();
+        for (const { type, count } of waveManager.getZombiesForWave(wave)) {
+          const scaled = waveManager.calculateZombieCount(count, wave, type);
+          listed.set(type, (listed.get(type) ?? 0) + scaled);
+        }
+        expect(spawned).toEqual(listed);
+      }
     });
 
-    test('should create different zombies for different waves', () => {
-      // Get zombies for wave 1
-      const wave1Zombies = waveManager.createWaveZombies();
-
-      // Advance to wave 6 and get zombies
-      waveManager.nextWave();
-      waveManager.nextWave();
-      waveManager.nextWave();
-      waveManager.nextWave();
-      waveManager.nextWave();
-      const wave6Zombies = waveManager.createWaveZombies();
-
-      // Both should create zombies
-      expect(wave1Zombies.length).toBeGreaterThan(0);
-      expect(wave6Zombies.length).toBeGreaterThan(0);
+    test('campaign levels follow their own plan, custom maps the shared table', () => {
+      const shared = waveManager.getWaveCounts(6);
+      waveManager.setLevel('level10');
+      expect(waveManager.getWaveTitle(6)).toBe('IRON COLUMN');
+      expect(waveManager.getWaveCounts(6)).not.toEqual(shared);
+      waveManager.setLevel(null);
+      expect(waveManager.getWaveTitle(6)).toBeNull();
+      expect(waveManager.getWaveCounts(6)).toEqual(shared);
     });
   });
 });

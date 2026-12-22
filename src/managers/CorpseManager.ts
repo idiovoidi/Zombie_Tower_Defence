@@ -317,11 +317,6 @@ export class CorpseManager {
     this.corpses = [];
   }
 
-  // Set maximum number of corpses
-  public setMaxCorpses(max: number): void {
-    this.maxCorpses = max;
-  }
-
   // Get corpse statistics for debugging
   public getStats(): {
     currentCount: number;
@@ -356,11 +351,6 @@ export class CorpseManager {
   // Get current corpse count
   public getCorpseCount(): number {
     return this.corpses.length;
-  }
-
-  // Get maximum corpse limit
-  public getMaxCorpses(): number {
-    return this.maxCorpses;
   }
 
   /**

@@ -12,12 +12,17 @@ import { CorpseManager } from './CorpseManager';
 import type { MapManager } from './MapManager';
 import type { WaveManager } from './WaveManager';
 
+/** The route a pack walks, picked when its first member spawns. */
+interface Lane {
+  path: Array<{ x: number; y: number }> | null;
+}
+
 export class ZombieManager {
   private zombies: Zombie[] = [];
   private container: Container;
   private waveManager: WaveManager;
   private mapManager: MapManager;
-  private spawnQueue: Array<{ type: string; delay: number }> = [];
+  private spawnQueue: Array<{ type: string; delay: number; lane: Lane }> = [];
   private spawnTimer = 0;
   private isSpawning = false;
   private bloodParticleSystem: BloodParticleSystem;
@@ -74,48 +79,18 @@ export class ZombieManager {
     this.spawnQueue = [];
     this.spawnTimer = 0;
 
-    const zombieGroups = this.waveManager.getCurrentWaveZombies();
-
-    // Build the spawn order first, then assign delays, so the queue stays
-    // sorted by delay after shuffling (update() pops from the front).
-    const order: Array<{ type: string; intervalMs: number }> = [];
-    for (const group of zombieGroups) {
-      const adjustedCount = this.waveManager.calculateZombieCount(
-        group.count,
-        this.waveManager.getCurrentWave(),
-        group.type
-      );
-      // Wave table intervals are in seconds; update() receives milliseconds.
-      const spawnIntervalSec = this.waveManager.calculateSpawnRate(
-        group.spawnInterval,
-        this.waveManager.getCurrentWave(),
-        group.type
-      );
-
-      for (let i = 0; i < adjustedCount; i++) {
-        order.push({ type: group.type, intervalMs: spawnIntervalSec * 1000 });
+    for (const squad of this.waveManager.getSquads(this.waveManager.getCurrentWave())) {
+      // A pack picks a lane together, so a fork is a real split and not a trickle down each side
+      const lane: Lane = { path: null };
+      for (let i = 0; i < squad.count; i++) {
+        this.spawnQueue.push({ type: squad.type, delay: squad.atMs + i * squad.gapMs, lane });
       }
     }
-
-    // Shuffle spawn order for variety
-    this.shuffleSpawnQueue(order);
-
-    let currentDelay = 0;
-    for (const entry of order) {
-      this.spawnQueue.push({ type: entry.type, delay: currentDelay });
-      currentDelay += entry.intervalMs;
-    }
+    // update() pops from the front, and packs can overlap
+    this.spawnQueue.sort((x, y) => x.delay - y.delay);
 
     // An empty wave must not leave the manager "spawning" forever.
     this.isSpawning = this.spawnQueue.length > 0;
-  }
-
-  // Shuffle spawn queue to mix zombie types
-  private shuffleSpawnQueue<T>(items: T[]): void {
-    for (let i = items.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [items[i], items[j]] = [items[j], items[i]];
-    }
   }
 
   // Update zombie spawning and movement
@@ -127,7 +102,7 @@ export class ZombieManager {
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].delay <= this.spawnTimer) {
         const spawnData = this.spawnQueue.shift();
         if (spawnData) {
-          this.spawnZombie(spawnData.type);
+          this.spawnZombie(spawnData.type, spawnData.lane);
         }
       }
 
@@ -178,10 +153,11 @@ export class ZombieManager {
   }
 
   // Spawn a single zombie
-  private spawnZombie(type: string): void {
+  private spawnZombie(type: string, lane: Lane = { path: null }): void {
     // Get spawn position from map
     const spawnPoint = this.mapManager.getSpawnPoint();
-    const waypoints = this.mapManager.getRandomPath();
+    lane.path ??= this.mapManager.getRandomPath();
+    const waypoints = lane.path;
 
     if (!spawnPoint) {
       return;
@@ -371,6 +347,11 @@ export class ZombieManager {
   // death animation don't count: they finish falling between waves (updateDyingOnly).
   public isWaveComplete(): boolean {
     return !this.isSpawning && this.zombies.every(z => z.getIsDying());
+  }
+
+  /** Zombies of this wave still to spawn or still walking. */
+  public getRemainingCount(): number {
+    return this.spawnQueue.length + this.zombies.reduce((n, z) => n + (z.getIsDying() ? 0 : 1), 0);
   }
 
   // Clear all zombies

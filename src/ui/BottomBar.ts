@@ -1,286 +1,165 @@
-import { Container, Graphics, Text } from 'pixi.js';
-import { cacheStatic } from '../utils/staticCache';
-import { TextureGenerator } from '../utils/textureGenerator';
+import { Container, Graphics, type Text } from 'pixi.js';
+import { GameConfig } from '../config/gameConfig';
+import { UI_COLORS } from '../config/uiTheme';
+import { cashIcon, survivorIcon, zombieIcon } from './theme/icons';
+import { type MetalButton, MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
+import type { WavePreview } from './waveAnnouncement';
 
+const HEIGHT = GameConfig.UI_BOTTOM_BAR_HEIGHT;
+const NEXT_X = 402;
+const CHIP_W = 68;
+const SEND_W = 140;
+const SEND_H = 60;
+
+interface Readout {
+  value: Text;
+  label: Text;
+}
+
+/** Under the map: survivors, cash, the wave count, what is coming and the button that sends it. */
 export class BottomBar extends UIComponent {
-  private moneyValue!: Text;
-  private livesValue!: Text;
-  private waveValue!: Text;
-  private nextWaveButton!: Container;
+  private readonly lives: Readout;
+  private readonly money: Readout;
+  private readonly wave: Readout;
+  private readonly nextTitle = MetalUI.createText('', 14, UI_COLORS.ACCENT, '700');
+  private readonly chips = new Container();
+  private readonly sendButton: MetalButton;
+  private readonly sendNote = MetalUI.createText('', 15, UI_COLORS.INK, '700');
+  private readonly waveLeft: Text;
   private nextWaveCallback: (() => void) | null = null;
-  private staticBg!: Container;
+  private getBonus: () => number = () => 0;
+  private getZombiesLeft: () => number = () => 0;
+  private warning = false;
 
-  constructor(width = 1000) {
+  constructor(width = 1024) {
     super();
-    this.cullableChildren = false; // Never cull children since this UI is always visible
-    this.createBottomBar(width);
-  }
-
-  private createBottomBar(width: number): void {
-    const barHeight = 80;
-
-    this.staticBg = new Container();
-    this.staticBg.cullableChildren = false;
-    this.addChild(this.staticBg);
-
-    // Main background - corrugated metal
-    const metalBg = TextureGenerator.createCorrugatedMetal(width, barHeight);
-    this.staticBg.addChild(metalBg);
-
-    // Inner panel - rusty metal
-    const innerBg = TextureGenerator.createRustyMetal(width - 20, barHeight - 20);
-    innerBg.position.set(10, 10);
-    this.staticBg.addChild(innerBg);
-
-    // Top border with rivets
-    const topBorder = new Graphics();
-    topBorder.rect(0, 0, width, 3).fill(0x2a2a2a);
-    this.staticBg.addChild(topBorder);
-
-    // Add rivets along top
-    for (let x = 20; x < width; x += 80) {
-      const rivet = this.createRivet();
-      rivet.position.set(x, 3);
-      this.staticBg.addChild(rivet);
+    this.cullableChildren = false; // always on screen
+    const bg = new Graphics();
+    bg.rect(0, 0, width, HEIGHT).fill(UI_COLORS.PANEL);
+    bg.rect(0, 0, width, 3).fill(UI_COLORS.INK);
+    bg.rect(0, 3, width, 1).fill(UI_COLORS.LINE);
+    for (const x of [142, 276, NEXT_X - 14]) {
+      bg.rect(x, 16, 1, HEIGHT - 32).fill(UI_COLORS.LINE);
     }
+    this.addChild(bg);
 
-    // Calculate responsive panel widths
-    const availableWidth = width - 200; // Reserve space for next wave button
-    const panelSpacing = 10;
-    const numPanels = 3; // money, lives, wave
-    const totalSpacing = panelSpacing * (numPanels + 1);
-    const panelWidth = Math.floor((availableWidth - totalSpacing) / numPanels);
-    let xPos = panelSpacing;
+    this.lives = this.addReadout(16, survivorIcon(), 'SURVIVORS');
+    this.money = this.addReadout(156, cashIcon(), 'CASH');
+    this.wave = this.addReadout(290, null, 'WAVE');
 
-    // Money panel
-    const moneyPanel = this.createInfoPanel('FUNDS', '$', 0x00ff00, panelWidth);
-    moneyPanel.position.set(xPos, 10);
-    this.addChild(moneyPanel);
-    this.moneyValue = moneyPanel.getChildByName('value') as Text;
-    xPos += panelWidth + panelSpacing;
+    this.nextTitle.position.set(NEXT_X, 10);
+    this.chips.position.set(NEXT_X, 32);
+    this.addChild(this.nextTitle, this.chips);
 
-    // Lives panel
-    const livesPanel = this.createInfoPanel('SURVIVORS', '', 0xff6666, panelWidth);
-    livesPanel.position.set(xPos, 10);
-    this.addChild(livesPanel);
-    this.livesValue = livesPanel.getChildByName('value') as Text;
-    xPos += panelWidth + panelSpacing;
+    this.sendButton = MetalUI.createMetalButton({
+      label: 'SEND WAVE',
+      variant: 'ready',
+      width: SEND_W,
+      height: SEND_H,
+      fontSize: 23,
+      onClick: () => this.nextWaveCallback?.(),
+    });
+    this.sendButton.position.set(width - SEND_W - 10, 11);
+    this.sendNote.anchor.set(0.5);
+    this.sendButton.labelText.y = 24;
+    this.sendNote.position.set(SEND_W / 2, 47);
+    this.sendButton.addChild(this.sendNote);
+    this.addChild(this.sendButton);
 
-    // Wave panel
-    const wavePanel = this.createInfoPanel('WAVE', '', 0xffcc00, panelWidth);
-    wavePanel.position.set(xPos, 10);
-    this.addChild(wavePanel);
-    this.waveValue = wavePanel.getChildByName('value') as Text;
-    // xPos increment removed - not used after this point
+    this.waveLeft = MetalUI.createText('', 20, UI_COLORS.TEXT_DIM, '700');
+    this.waveLeft.anchor.set(0.5);
+    this.waveLeft.position.set(width - SEND_W / 2 - 10, HEIGHT / 2 + 1);
+    this.addChild(this.waveLeft);
+    this.hideNextWaveButton();
+  }
 
-    // Next wave button (right side)
-    this.nextWaveButton = this.createNextWaveButton();
-    this.nextWaveButton.position.set(width - 165, 15);
-    this.nextWaveButton.visible = false;
-    this.addChild(this.nextWaveButton);
-
-    // Bottom warning stripe
-    const warningStripe = new Graphics();
-    warningStripe.rect(0, barHeight - 5, width, 5).fill(0xffcc00);
-    this.staticBg.addChild(warningStripe);
-
-    // Add diagonal stripes to warning
-    for (let x = -10; x < width; x += 20) {
-      const stripe = new Graphics();
-      stripe.rect(x, barHeight - 5, 10, 5).fill(0x1a1a1a);
-      this.staticBg.addChild(stripe);
+  private addReadout(x: number, icon: Graphics | null, caption: string): Readout {
+    let textX = x;
+    if (icon) {
+      icon.position.set(x + 12, 36);
+      this.addChild(icon);
+      textX += 32;
     }
-
-    // Cache the static background
-    cacheStatic(this.staticBg);
+    const value = MetalUI.createText('0', 33, UI_COLORS.TEXT, '700');
+    value.position.set(textX, 10);
+    const label = MetalUI.createText(caption, 13, UI_COLORS.TEXT_MUTED);
+    label.position.set(textX, 49);
+    this.addChild(value, label);
+    return { value, label };
   }
 
-  private createRivet(): Graphics {
-    const rivet = new Graphics();
-    rivet.circle(0, 0, 4).fill(0x5a5a5a);
-    rivet.circle(0, 0, 3).fill(0x6a6a6a);
-    rivet.circle(-1, -1, 2).fill(0x8a8a8a);
-    return rivet;
-  }
-
-  private createInfoPanel(
-    label: string,
-    prefix: string,
-    valueColor: number,
-    width: number
-  ): Container {
-    const panel = new Container();
-
-    // Group static panel parts
-    const staticParts = new Container();
-    panel.addChild(staticParts);
-
-    // Panel background - concrete
-    const concreteBg = TextureGenerator.createConcrete(width, 60);
-    concreteBg.alpha = 0.8;
-    staticParts.addChild(concreteBg);
-
-    // Metal frame
-    const frame = new Graphics();
-    frame.rect(0, 0, width, 60).stroke({ width: 2, color: 0x3a3a3a });
-    staticParts.addChild(frame);
-
-    // Inner border
-    const innerBorder = new Graphics();
-    innerBorder.rect(2, 2, width - 4, 56).stroke({ width: 1, color: 0x5a5a5a });
-    staticParts.addChild(innerBorder);
-
-    // Label background
-    const labelBg = new Graphics();
-    labelBg.rect(5, 5, width - 10, 18).fill(0x2a2a2a);
-    staticParts.addChild(labelBg);
-
-    // Label text
-    const labelText = new Text({
-      text: label,
-      style: {
-        fontFamily: 'Impact, Arial Black, sans-serif',
-        fontSize: 11,
-        fill: 0xcccccc,
-        fontWeight: 'bold',
-        letterSpacing: 1,
-      },
-    });
-    labelText.anchor.set(0.5, 0.5);
-    labelText.position.set(width / 2, 14);
-    panel.addChild(labelText);
-
-    // Value text
-    const valueText = new Text({
-      text: `${prefix}0`,
-      style: {
-        fontFamily: 'Courier New, monospace',
-        fontSize: 22,
-        fill: valueColor,
-        fontWeight: 'bold',
-      },
-    });
-    valueText.label = 'value';
-    valueText.anchor.set(0.5, 0.5);
-    valueText.position.set(width / 2, 38);
-    panel.addChild(valueText);
-
-    // Status LED
-    const led = new Graphics();
-    led.circle(width - 10, 14, 3).fill(valueColor);
-    led.alpha = 0.7;
-    staticParts.addChild(led);
-
-    // Cache the static parts
-    cacheStatic(staticParts);
-
-    return panel;
-  }
-
-  private createNextWaveButton(): Container {
-    const button = new Container();
-    button.eventMode = 'static';
-    button.cursor = 'pointer';
-
-    const width = 150;
-    const height = 50;
-
-    // Button background - concrete
-    const concreteBg = TextureGenerator.createConcrete(width, height);
-    button.addChild(concreteBg);
-
-    // Button frame
-    const frame = new Graphics();
-    frame.roundRect(0, 0, width, height, 5).stroke({ width: 3, color: 0x00aa00 });
-    button.addChild(frame);
-
-    // Inner glow
-    const innerGlow = new Graphics();
-    innerGlow.roundRect(3, 3, width - 6, height - 6, 3).stroke({ width: 1, color: 0x00ff00 });
-    button.addChild(innerGlow);
-
-    // Caution stripes background
-    for (let x = 0; x < width; x += 20) {
-      const stripe = new Graphics();
-      stripe.rect(x, 0, 10, height).fill({ color: 0xffcc00, alpha: 0.1 });
-      button.addChild(stripe);
-    }
-
-    // Button text
-    const text = new Text({
-      text: 'NEXT WAVE',
-      style: {
-        fontFamily: 'Impact, Arial Black, sans-serif',
-        fontSize: 18,
-        fill: 0x00ff00,
-        stroke: { color: 0x000000, width: 3 },
-        fontWeight: 'bold',
-        letterSpacing: 2,
-      },
-    });
-    text.anchor.set(0.5);
-    text.position.set(width / 2, height / 2);
-    button.addChild(text);
-
-    // Hover effects
-    button.on('pointerover', () => {
-      frame.clear();
-      frame.roundRect(0, 0, width, height, 5).stroke({ width: 4, color: 0x00ff00 });
-      text.style.fill = 0xffff00;
-    });
-
-    button.on('pointerout', () => {
-      frame.clear();
-      frame.roundRect(0, 0, width, height, 5).stroke({ width: 3, color: 0x00aa00 });
-      text.style.fill = 0x00ff00;
-    });
-
-    button.on('pointerdown', event => {
-      event.stopPropagation();
-      if (this.nextWaveCallback) {
-        this.nextWaveCallback();
-      }
-    });
-
-    return button;
-  }
-
-  // Update methods
   public updateMoney(money: number): void {
-    const next = `$${money}`;
-    if (this.moneyValue.text !== next) {
-      this.moneyValue.text = next;
-    }
+    const { value } = this.money;
+    value.text = `$${money}`;
+    value.scale.x = 1;
+    value.scale.x = Math.min(1, 92 / value.width);
   }
 
   public updateLives(lives: number): void {
-    const next = `${lives}`;
-    if (this.livesValue.text !== next) {
-      this.livesValue.text = next;
-    }
+    this.lives.value.text = `${lives}`;
+    this.lives.value.style.fill = lives <= 10 ? UI_COLORS.ALERT : UI_COLORS.TEXT;
   }
 
-  public updateWave(wave: number): void {
-    const next = `${wave}`;
-    if (this.waveValue.text !== next) {
-      this.waveValue.text = next;
+  public updateWave(wave: number, total?: number): void {
+    this.wave.value.text = total === undefined ? `${wave}` : `${wave}/${total}`;
+  }
+
+  /** Faces and counts of the next wave, or nothing after the last one. */
+  public setPreview(preview: WavePreview | null): void {
+    for (const child of this.chips.removeChildren()) {
+      child.destroy({ children: true });
     }
+    this.warning = preview?.warning ?? false;
+    this.nextTitle.alpha = 1;
+    this.nextTitle.style.fill = this.warning ? UI_COLORS.ALERT : UI_COLORS.ACCENT;
+    this.nextTitle.text = preview?.title ?? '';
+    preview?.rows.forEach((row, i) => {
+      const x = i * CHIP_W;
+      const face = zombieIcon(row.type);
+      face.position.set(x + 13, 13);
+      const count = MetalUI.createText(`${row.count}`, 21, UI_COLORS.TEXT, '700');
+      count.position.set(x + 31, 0);
+      const label = MetalUI.createText(
+        row.label,
+        12,
+        row.elite ? UI_COLORS.ALERT : UI_COLORS.TEXT_MUTED
+      );
+      label.position.set(x, 28);
+      this.chips.addChild(face, count, label);
+    });
   }
 
   public showNextWaveButton(): void {
-    this.nextWaveButton.visible = true;
+    this.sendButton.visible = true;
+    this.waveLeft.visible = false;
   }
 
   public hideNextWaveButton(): void {
-    this.nextWaveButton.visible = false;
+    this.sendButton.visible = false;
+    this.waveLeft.visible = true;
   }
 
   public setNextWaveCallback(callback: () => void): void {
     this.nextWaveCallback = callback;
   }
 
+  /** Live numbers for the button: cash for going early, and zombies still to come. */
+  public setWaveProviders(bonus: () => number, zombiesLeft: () => number): void {
+    this.getBonus = bonus;
+    this.getZombiesLeft = zombiesLeft;
+  }
+
   public update(_deltaTime: number): void {
-    // Update logic if needed
+    if (this.sendButton.visible) {
+      const bonus = this.getBonus();
+      this.sendNote.text = bonus > 0 ? `+$${bonus} for going early` : 'Space';
+    } else {
+      const left = this.getZombiesLeft();
+      this.waveLeft.text = left > 0 ? `${left} TO GO` : '';
+    }
+    if (this.warning) {
+      this.nextTitle.alpha = 0.6 + 0.4 * Math.abs(Math.sin(performance.now() / 260));
+    }
   }
 }

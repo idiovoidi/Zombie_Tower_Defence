@@ -1,4 +1,4 @@
-import { starText } from '../managers/CampaignProgress';
+import { levelThreat } from '../config/levelThemes';
 import type { LevelData } from '../managers/LevelManager';
 
 /** Optional campaign progress used to annotate level cards. */
@@ -13,12 +13,12 @@ export interface LevelProgressInfo {
   pathPreview?(level: LevelData): PathPreview | undefined;
 }
 
-/** Accent per difficulty, shared by level cards and the main menu. */
+/** One colour per difficulty, shared by level cards and the main menu. */
 export const DIFFICULTY_COLORS: Record<LevelData['difficulty'], number> = {
-  Easy: 0x44cc44,
-  Normal: 0x66ccff,
-  Hard: 0xff9933,
-  Nightmare: 0xff4444,
+  Easy: 0x9ccc52,
+  Normal: 0x7fc0d4,
+  Hard: 0xf2a93b,
+  Nightmare: 0xe2553a,
 };
 
 /** Road layout for a level card's thumbnail. */
@@ -32,70 +32,72 @@ export interface PathPreview {
 
 export interface LevelCardStatus {
   kind: 'locked' | 'stars' | 'cleared' | 'best' | 'new';
+  /** Words for everything but stars, which are drawn. */
   text: string;
+  stars: number;
 }
 
 /** Bottom line of a level card: stars once cleared, else best wave, LOCKED or NEW. */
 export function levelCardStatus(level: LevelData, progress?: LevelProgressInfo): LevelCardStatus {
   if (progress?.isUnlocked && !progress.isUnlocked(level.id)) {
-    return { kind: 'locked', text: 'LOCKED' };
+    return { kind: 'locked', text: 'LOCKED', stars: 0 };
   }
   const best = progress?.bestWave(level.id) ?? 0;
   if (level.totalWaves !== undefined && progress?.isCompleted(level.id)) {
     const stars = progress.stars?.(level.id) ?? 0;
     return stars > 0
-      ? { kind: 'stars', text: starText(stars) }
-      : { kind: 'cleared', text: 'CLEARED' };
+      ? { kind: 'stars', text: '', stars }
+      : { kind: 'cleared', text: 'CLEARED', stars: 0 };
   }
-  return best > 0 ? { kind: 'best', text: `BEST WAVE ${best}` } : { kind: 'new', text: 'NEW' };
+  return best > 0
+    ? { kind: 'best', text: `BEST WAVE ${best}`, stars: 0 }
+    : { kind: 'new', text: 'NEW', stars: 0 };
 }
 
-/** Briefing strip under the level grid for the focused card. */
+export function wavesText(level: LevelData): string {
+  return level.totalWaves === undefined ? 'Endless' : `${level.totalWaves} waves`;
+}
+
+export interface LevelBriefing {
+  title: string;
+  description: string;
+  /** What to plan for (campaign levels), or how to open it when locked. */
+  advice: string | null;
+  facts: Array<[label: string, value: string]>;
+}
+
+/** The briefing beside the level grid for the focused card. */
 export function describeLevelDetail(
   level: LevelData,
   locked: boolean,
   previousName?: string
-): { title: string; body: string } {
-  const title = level.name.toUpperCase();
-  if (locked) {
-    return {
-      title,
-      body: previousName ? `LOCKED · CLEAR ${previousName.toUpperCase()} TO OPEN` : 'LOCKED',
-    };
-  }
-  const waves = level.totalWaves === undefined ? 'ENDLESS' : `${level.totalWaves} WAVES`;
-  const facts = `$${level.startingMoney} · ${level.startingLives} LIVES · ${waves}`;
-  return { title, body: `${level.description}   ·   ${facts}` };
+): LevelBriefing {
+  return {
+    title: level.name,
+    description: level.description,
+    advice: locked
+      ? previousName
+        ? `Win ${previousName} to open this sector.`
+        : 'Locked.'
+      : levelThreat(level.id),
+    facts: [
+      ['Waves', level.totalWaves === undefined ? 'Endless' : `${level.totalWaves}`],
+      ['Cash', `$${level.startingMoney}`],
+      ['Survivors', `${level.startingLives}`],
+    ],
+  };
 }
 
-/** "4/10 CLEARED · ★ 9/30" over the finite campaign levels (Endless has no stars). */
-export function campaignSummary(levels: LevelData[], progress?: LevelProgressInfo): string {
+/** Cleared levels and stars over the finite campaign levels (Endless has no stars). */
+export function campaignSummary(
+  levels: LevelData[],
+  progress?: LevelProgressInfo
+): { cleared: number; total: number; stars: number; maxStars: number } {
   const finite = levels.filter(l => l.totalWaves !== undefined);
-  const cleared = finite.filter(l => progress?.isCompleted(l.id)).length;
-  const stars = finite.reduce((sum, l) => sum + (progress?.stars?.(l.id) ?? 0), 0);
-  return `${cleared}/${finite.length} CLEARED  ·  ★ ${stars}/${finite.length * 3}`;
-}
-
-/**
- * Card subtitle for a campaign level: "HARD · 15 WAVES", plus a second line
- * "LOCKED", "CLEARED" or "BEST WAVE 7" once the player has progress on it.
- */
-export function describeCampaignLevel(level: LevelData, progress?: LevelProgressInfo): string {
-  const lines = [
-    `${level.difficulty.toUpperCase()} · ${
-      level.totalWaves === undefined ? 'ENDLESS' : `${level.totalWaves} WAVES`
-    }`,
-  ];
-  if (progress?.isUnlocked && !progress.isUnlocked(level.id)) {
-    lines.push('LOCKED');
-  } else if (progress?.isCompleted(level.id)) {
-    const stars = progress.stars?.(level.id) ?? 0;
-    lines.push(stars > 0 ? `${starText(stars)} CLEARED` : 'CLEARED');
-  } else {
-    const best = progress?.bestWave(level.id) ?? 0;
-    if (best > 0) {
-      lines.push(`BEST WAVE ${best}`);
-    }
-  }
-  return lines.join('\n');
+  return {
+    cleared: finite.filter(l => progress?.isCompleted(l.id)).length,
+    total: finite.length,
+    stars: finite.reduce((sum, l) => sum + (progress?.stars?.(l.id) ?? 0), 0),
+    maxStars: finite.length * 3,
+  };
 }

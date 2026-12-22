@@ -669,35 +669,6 @@ export class BalanceTrackingManager {
     return [...this.data.balanceIssues];
   }
 
-  /**
-   * Get wave defense analysis
-   */
-  public getWaveDefenseAnalysis(): WaveDefenseAnalysis[] {
-    return [...this.data.waveDefenseAnalysis];
-  }
-
-  /**
-   * Get tower efficiencies
-   */
-  public getTowerEfficiencies(): Map<string, TowerEfficiency> {
-    return new Map(this.data.towerEfficiencies);
-  }
-
-  /**
-   * Get statistical analysis
-   */
-  public getStatisticalAnalysis(): {
-    outliers: OutlierAnalysis | null;
-    trends: TrendAnalysis | null;
-    predictions: WavePrediction[];
-  } {
-    return {
-      outliers: this.data.statisticalAnalysis.outliers,
-      trends: this.data.statisticalAnalysis.trends,
-      predictions: [...this.data.statisticalAnalysis.predictions],
-    };
-  }
-
   // ============================================================================
   // Report Generation (Task 4.7)
   // ============================================================================

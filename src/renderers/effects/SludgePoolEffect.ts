@@ -22,6 +22,8 @@ export class SludgePoolEffect extends Container {
     y: number;
     radius: number;
     slowPercent: number;
+    /** Damage per second to anything standing in it. */
+    damagePerSecond: number;
     affectedZombies: Set<Zombie>;
   };
   private activeBubbles: Array<{
@@ -39,7 +41,8 @@ export class SludgePoolEffect extends Container {
     poolRadius: number,
     upgradeLevel: number,
     poolDuration: number,
-    slowPercent: number
+    slowPercent: number,
+    damagePerSecond = 0
   ) {
     super();
 
@@ -55,6 +58,7 @@ export class SludgePoolEffect extends Container {
       y,
       radius: poolRadius,
       slowPercent,
+      damagePerSecond,
       affectedZombies: new Set<Zombie>(),
     };
 
@@ -226,6 +230,7 @@ export class SludgePoolEffect extends Container {
     y: number;
     radius: number;
     slowPercent: number;
+    damagePerSecond: number;
     affectedZombies: Set<Zombie>;
   } {
     return this.poolData;

@@ -4,7 +4,7 @@ import type { InputManager } from '../../managers/InputManager';
 import type { TimeControlManager } from '../../managers/TimeControlManager';
 import type { TowerShop } from '../../ui/TowerShop';
 import { DebugUtils } from '../../utils/DebugUtils';
-import { canAffordSelectedTower } from '../UISetup';
+import { canAffordSelectedTower } from '../hud';
 
 /** How close a second tap must land to confirm the previewed spot (game px). */
 const TOUCH_CONFIRM_RADIUS = 34;
@@ -81,13 +81,14 @@ export function bindPointerInput(
     }
     touchPreview = null;
 
-    const { affordable, cost, selectedType } = canAffordSelectedTower(towerShop, gameManager);
+    const selectedType = towerShop.getSelectedTowerType();
     if (!selectedType) {
       return;
     }
+    const cost = gameManager.getTowerManager().getTowerCost(selectedType);
 
     const pos = coords.game;
-    if (affordable) {
+    if (canAffordSelectedTower(towerShop, gameManager)) {
       const tower = placementManager.placeTower(pos.x, pos.y);
       if (tower) {
         gameManager.getStatTracker().trackTowerBuilt(selectedType, cost);

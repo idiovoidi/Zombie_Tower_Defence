@@ -1,8 +1,9 @@
-import { type Container, type FederatedPointerEvent, Graphics } from 'pixi.js';
+import { Container, type FederatedPointerEvent, Graphics } from 'pixi.js';
 import type { TransformComponent } from '../components/TransformComponent';
-import { getTowerStats } from '../config/towerConstants';
+import { UI_COLORS } from '../config/uiTheme';
 import type { Tower } from '../objects/Tower';
 import { TowerFactory } from '../objects/TowerFactory';
+import { towerPortrait } from '../renderers/towers/TowerRenderer';
 import type { MapManager } from './MapManager';
 import type { TowerManager } from './TowerManager';
 
@@ -11,7 +12,8 @@ export class TowerPlacementManager {
   private towerManager: TowerManager;
   private mapManager: MapManager;
   private placedTowers: Tower[] = [];
-  private ghostTower: Graphics | null = null;
+  private ghostTower: Container | null = null;
+  private ghostRing: Graphics | null = null;
   private selectedTowerType: string | null = null;
   private isPlacementMode = false;
   private selectedTower: Tower | null = null;
@@ -46,55 +48,46 @@ export class TowerPlacementManager {
     this.selectedTowerType = null;
     if (this.ghostTower) {
       this.container.removeChild(this.ghostTower);
-      this.ghostTower.destroy();
+      this.ghostTower.destroy({ children: true });
       this.ghostTower = null;
+      this.ghostRing = null;
     }
   }
 
-  // Create ghost tower preview
+  /** The tower itself, see-through, with its reach around it. */
   private createGhostTower(towerType: string): void {
-    if (this.ghostTower) {
-      this.container.removeChild(this.ghostTower);
-      this.ghostTower.destroy();
-    }
+    this.ghostTower?.destroy({ children: true });
+    const ghost = new Container();
+    ghost.eventMode = 'none';
+    // Off the map until the pointer says where it goes
+    ghost.position.set(-2000, -2000);
 
-    this.ghostTower = new Graphics();
-    this.ghostTower.alpha = 0.5;
+    const range = this.towerManager.getTowerStats(towerType)?.range ?? 0;
+    this.ghostRing = new Graphics();
+    this.ghostRing
+      .circle(0, 0, range)
+      .fill({ color: 0xffffff, alpha: 0.1 })
+      .stroke({ width: 2, color: 0xffffff, alpha: 0.75 });
+    this.ghostRing.tint = UI_COLORS.RANGE;
+    ghost.addChild(this.ghostRing);
 
-    // Draw tower preview based on type
-    this.drawGhostTower(this.ghostTower, towerType);
+    const tower = towerPortrait(towerType, 1, 58);
+    tower.alpha = 0.8;
+    ghost.addChild(tower);
 
-    // Draw range circle
-    const stats = this.towerManager.getTowerStats(towerType);
-    if (stats) {
-      this.ghostTower.circle(0, 0, stats.range).stroke({ width: 2, color: 0x00ff00, alpha: 0.3 });
-    }
-
-    this.container.addChild(this.ghostTower);
-  }
-
-  private drawGhostTower(graphics: Graphics, towerType: string): void {
-    // Use centralized config to eliminate switch statement (OCP compliance)
-    const stats = getTowerStats(towerType);
-    if (!stats) {
-      return;
-    }
-
-    // Delegate to tower-specific ghost draw function
-    stats.ghostDraw(graphics);
+    this.ghostTower = ghost;
+    this.container.addChild(ghost);
   }
 
   // Update ghost tower position
   public updateGhostPosition(x: number, y: number): void {
     if (this.ghostTower && this.isPlacementMode) {
       this.ghostTower.position.set(x, y);
-
-      // Check if position is valid and if player can afford
-      const isValidPosition = this.isValidPlacement(x, y);
-      const canPlace = isValidPosition && this.canAffordTower;
-
-      // Red if can't place (either invalid position or can't afford), white if can place
-      this.ghostTower.tint = canPlace ? 0xffffff : 0xff0000;
+      const canPlace = this.isValidPlacement(x, y) && this.canAffordTower;
+      this.ghostTower.tint = canPlace ? 0xffffff : 0xff6a55;
+      if (this.ghostRing) {
+        this.ghostRing.tint = canPlace ? UI_COLORS.RANGE : UI_COLORS.ALERT;
+      }
     }
   }
 
@@ -173,8 +166,10 @@ export class TowerPlacementManager {
       return null;
     }
 
+    const price = this.towerManager.getTowerCost(this.selectedTowerType);
     const tower = TowerFactory.createTower(this.selectedTowerType, x, y);
     if (tower) {
+      tower.setPricePaid(price);
       if (this.effectContainer) {
         tower.setEffectContainer(this.effectContainer);
       }
@@ -259,21 +254,6 @@ export class TowerPlacementManager {
     return false;
   }
 
-  // Upgrade selected tower (mutates stats/visuals only — economy must already have charged)
-  public upgradeSelectedTower(): boolean {
-    if (!this.selectedTower) {
-      return false;
-    }
-
-    if (this.selectedTower.canUpgrade()) {
-      this.selectedTower.upgrade();
-      this.refreshSelectedTowerVisuals();
-      return true;
-    }
-
-    return false;
-  }
-
   /**
    * Refresh selection / range visuals after an external upgrade (e.g. EconomyState.upgradeTower).
    */
@@ -296,6 +276,10 @@ export class TowerPlacementManager {
 
   public getSelectedTower(): Tower | null {
     return this.selectedTower;
+  }
+
+  public countPlaced(type: string): number {
+    return this.placedTowers.reduce((n, tower) => n + (tower.getType() === type ? 1 : 0), 0);
   }
 
   public getPlacedTowers(): Tower[] {

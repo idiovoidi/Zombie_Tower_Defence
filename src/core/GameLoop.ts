@@ -7,8 +7,6 @@ import type { TimeControlManager } from '../managers/TimeControlManager';
 import { EffectCleanupManager } from '../utils/EffectCleanupManager';
 import type { UIContext } from './UISetup';
 
-type PixelArtRenderer = InstanceType<typeof import('../utils/PixelArtRenderer').PixelArtRenderer>;
-
 export interface GameLoopDebugHooks {
   updateRangeOverlay?: () => void;
   updateCamera?: (deltaMs: number) => void;
@@ -19,7 +17,6 @@ export function startGameLoop(
   gameManager: GameManager,
   timeControlManager: TimeControlManager,
   ui: UIContext,
-  pixelArtRenderer: PixelArtRenderer,
   debugHooks?: GameLoopDebugHooks
 ): void {
   let lastTime = performance.now();
@@ -70,7 +67,6 @@ export function startGameLoop(
       ui.tips.update(deltaTime);
     }
     ui.tipBox.sync(ui.towerShop.visible);
-    ui.sidePlate.visible = ui.bottomBar.visible;
 
     // HUD / BottomBar / shop affordability refresh on EventBus (see bindGameHudEvents)
 
@@ -82,10 +78,6 @@ export function startGameLoop(
         ui.debugTestUIManager.updateWaveInfo(wave);
       }
       debugHooks?.updateRangeOverlay?.();
-    }
-
-    if (pixelArtRenderer.isEnabled()) {
-      pixelArtRenderer.render();
     }
   });
 }

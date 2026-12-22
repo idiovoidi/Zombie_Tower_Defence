@@ -83,10 +83,10 @@ describe('BurnState', () => {
     expect(b.addExposure(16, true)).toBe(true);
   });
 
-  test('burn damage is 15 DPS and the burn expires', () => {
+  test('burn damage is 30 DPS and the burn expires', () => {
     const b = new BurnState();
     b.addExposure(1000, true);
-    expect(b.damageFor(1000)).toBe(15);
+    expect(b.damageFor(1000)).toBe(30);
     expect(b.advance(2999)).toBe(false);
     expect(b.advance(1)).toBe(true);
     expect(b.isBurning).toBe(false);

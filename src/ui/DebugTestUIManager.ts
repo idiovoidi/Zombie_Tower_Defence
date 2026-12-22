@@ -6,7 +6,6 @@ import type { WaveManager } from '../managers/WaveManager';
 import { DebugUtils } from '../utils/DebugUtils';
 import { AIControlPanel } from './AIControlPanel';
 import { MapSelectPanel } from './MapSelectPanel';
-import { NEXT_WAVE_PREVIEW_WIDTH } from './NextWavePreview';
 import { StatsPanel } from './StatsPanel';
 import { WaveInfoPanel } from './WaveInfoPanel';
 import { ZombieBestiary } from './ZombieBestiary';
@@ -138,8 +137,7 @@ export class DebugTestUIManager {
     const rightX = screenWidth - this.RIGHT_SIDE_OFFSET;
 
     if (this.aiControlPanel) {
-      // Right of the next-wave preview (top left, x 10), which it used to cover
-      this.aiControlPanel.position.set(10 + NEXT_WAVE_PREVIEW_WIDTH + leftX, 10);
+      this.aiControlPanel.position.set(leftX, 10);
     }
 
     if (this.statsPanel) {
@@ -176,47 +174,6 @@ export class DebugTestUIManager {
     if (this.bestiaryPanel) {
       this.bestiaryPanel.setSpawnCallback(callback);
     }
-  }
-
-  public showAll(): void {
-    this.bestiaryPanel?.show();
-    this.statsPanel?.show();
-    this.aiControlPanel?.show();
-  }
-
-  public hideAll(): void {
-    this.bestiaryPanel?.hide();
-    this.statsPanel?.hide();
-    this.aiControlPanel?.hide();
-  }
-
-  public toggleAll(): void {
-    const isVisible = this.statsPanel?.visible ?? false;
-    if (isVisible) {
-      this.hideAll();
-    } else {
-      this.showAll();
-    }
-  }
-
-  public getWaveInfoPanel(): WaveInfoPanel | null {
-    return this.waveInfoPanel;
-  }
-
-  public getBestiaryPanel(): ZombieBestiary | null {
-    return this.bestiaryPanel;
-  }
-
-  public getStatsPanel(): StatsPanel | null {
-    return this.statsPanel;
-  }
-
-  public getAIControlPanel(): AIControlPanel | null {
-    return this.aiControlPanel;
-  }
-
-  public getMapSelectPanel(): MapSelectPanel | null {
-    return this.mapSelectPanel;
   }
 
   private currentLevelIndex = 1;
@@ -308,9 +265,5 @@ export class DebugTestUIManager {
 
     this.mapSelectPanel?.destroy();
     this.mapSelectPanel = null;
-  }
-
-  public onResize(): void {
-    this.layoutPanels();
   }
 }

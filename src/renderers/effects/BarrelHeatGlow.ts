@@ -72,9 +72,8 @@ export class BarrelHeatGlow {
     }
 
     // Add subtle glow lines along the gun barrel only
-    // Machine gun barrel is at y: -10 to gunTip
-    const gunStart = -10;
-    const gunEnd = -2; // Approximate gun tip for level 1
+    const gunStart = 10;
+    const gunEnd = 24;
 
     // Draw subtle heat distortion lines above the barrel
     if (intensity > 0.3) {
@@ -97,20 +96,6 @@ export class BarrelHeatGlow {
     }
 
     this.barrelGraphics.addChild(this.glowGraphics);
-  }
-
-  /**
-   * Get current heat level (0-100)
-   */
-  public getHeatLevel(): number {
-    return this.heatLevel;
-  }
-
-  /**
-   * Check if barrel is overheated
-   */
-  public isOverheated(): boolean {
-    return this.heatLevel >= this.maxHeat;
   }
 
   /**

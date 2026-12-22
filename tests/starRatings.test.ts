@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CampaignProgress, starsForWin, starText } from '../src/managers/CampaignProgress';
+import { CampaignProgress, starsForWin } from '../src/managers/CampaignProgress';
 import type { LevelData } from '../src/managers/LevelManager';
-import { describeCampaignLevel } from '../src/ui/levelCardInfo';
+import { levelCardStatus } from '../src/ui/levelCardInfo';
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -19,7 +19,6 @@ describe('star ratings', () => {
     expect(starsForWin(19, 20)).toBe(2);
     expect(starsForWin(10, 20)).toBe(2);
     expect(starsForWin(9, 20)).toBe(1);
-    expect(starText(2)).toBe('★★☆');
   });
 
   it('keeps the best rating and survives reload', () => {
@@ -33,11 +32,11 @@ describe('star ratings', () => {
 
   it('shows stars on a cleared level card', () => {
     const level = { id: 'a', difficulty: 'easy', totalWaves: 10 } as unknown as LevelData;
-    const text = describeCampaignLevel(level, {
+    const status = levelCardStatus(level, {
       isCompleted: () => true,
       bestWave: () => 10,
       stars: () => 2,
     });
-    expect(text).toContain('★★☆ CLEARED');
+    expect(status).toEqual({ kind: 'stars', text: '', stars: 2 });
   });
 });

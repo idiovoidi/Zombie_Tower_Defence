@@ -98,23 +98,6 @@ export class PerformanceProfiler {
   }
 
   /**
-   * Profile an async operation
-   */
-  public async profileAsyncOperation(
-    operationName: string,
-    operation: () => Promise<void>,
-    threshold = 5
-  ): Promise<PerformanceMetrics> {
-    const startTime = performance.now();
-    try {
-      await operation();
-    } catch (_error) {
-      // Async operation error captured in metric
-    }
-    return this.recordMetric(operationName, startTime, performance.now(), threshold);
-  }
-
-  /**
    * Start monitoring frame rate
    */
   public startFrameRateMonitoring(): void {

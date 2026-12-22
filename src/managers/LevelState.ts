@@ -98,13 +98,6 @@ export class LevelState {
     }
   }
 
-  /**
-   * Get the EffectManager
-   */
-  public getEffectManager(): EffectManager | null {
-    return this.effectManager;
-  }
-
   // Manager getters - these are used by GameManager to access specific managers
   public getTowerManager(): TowerManager {
     return this.towerManager;
@@ -124,10 +117,6 @@ export class LevelState {
 
   public getTowerCombatManager(): TowerCombatManager {
     return this.towerCombatManager;
-  }
-
-  public getProjectileManager(): ProjectileManager {
-    return this.projectileManager;
   }
 
   /**
@@ -210,22 +199,6 @@ export class LevelState {
       this.zombieManager.clearZombiesDirty();
       OptimizationValidator.trackArrayRebuild('zombies');
     }
-  }
-
-  /**
-   * Force sync entity arrays regardless of dirty state
-   */
-  public forceSyncEntityArrays(): void {
-    const towers = this.towerPlacementManager.getPlacedTowers();
-    const zombies = this.zombieManager.getZombies();
-    this.towerCombatManager.setTowers(towers);
-    this.towerCombatManager.setZombies(zombies);
-    this.projectileManager.setZombies(zombies);
-    if (this.effectManager) {
-      this.effectManager.setZombies(zombies);
-    }
-    this.towerPlacementManager.clearTowersDirty();
-    this.zombieManager.clearZombiesDirty();
   }
 
   /**

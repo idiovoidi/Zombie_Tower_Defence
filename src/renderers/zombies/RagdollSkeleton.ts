@@ -986,27 +986,6 @@ export class RagdollSkeleton {
   }
 
   /**
-   * Get bone tip position (for blood/particle effects).
-   */
-  public getBoneTipPosition(boneName: string): { x: number; y: number } | null {
-    const bone = this.bones.get(boneName);
-    if (!bone) return null;
-    return {
-      x: bone.x + Math.cos(bone.angle) * bone.length,
-      y: bone.y + Math.sin(bone.angle) * bone.length,
-    };
-  }
-
-  /**
-   * Get a bone's current velocity (for directional blood).
-   */
-  public getBoneVelocity(boneName: string): { vx: number; vy: number } | null {
-    const bone = this.bones.get(boneName);
-    if (!bone) return null;
-    return { vx: bone.vx, vy: bone.vy };
-  }
-
-  /**
    * Check if ragdoll has settled.
    */
   public isSettled(): boolean {
@@ -1025,13 +1004,5 @@ export class RagdollSkeleton {
    */
   public getBone(name: string): RagdollBone | undefined {
     return this.bones.get(name);
-  }
-
-  /**
-   * Get the final resting rotation of the skeleton (for corpse orientation).
-   */
-  public getFinalRotation(): number {
-    const torso = this.bones.get('torso');
-    return torso ? torso.angle : 0;
   }
 }

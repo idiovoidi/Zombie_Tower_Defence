@@ -44,10 +44,6 @@ export class NecroTankZombie extends Zombie {
     this.abilityContext = context;
   }
 
-  public getPhase(): NecroTankPhase {
-    return this.phase;
-  }
-
   public override init(x: number, y: number, wave: number): void {
     super.init(x, y, wave);
     this.phase = 'armored';

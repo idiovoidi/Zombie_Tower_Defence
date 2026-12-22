@@ -1,7 +1,7 @@
 import { ColorMatrixFilter } from 'pixi.js';
 
 /** How far a hit flash pulls the zombie towards the flash colour (0 = none, 1 = solid colour). */
-export const FLASH_STRENGTH = 0.65;
+const FLASH_STRENGTH = 0.65;
 
 /**
  * Colour-matrix that mixes every pixel towards `color` by `strength`, keeping alpha.

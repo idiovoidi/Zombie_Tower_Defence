@@ -215,7 +215,7 @@ export function getGaitStyle(zombieType: string): GaitStyle {
  * A copy of `base` with each shape parameter nudged by up to +/-`amount` (fraction) using `rand`,
  * so zombies of one type share a walk but no two are identical. Twitch and hit response stay.
  */
-export function varyGait(base: GaitStyle, rand: () => number, amount = GAIT_VARIATION): GaitStyle {
+function varyGait(base: GaitStyle, rand: () => number, amount = GAIT_VARIATION): GaitStyle {
   const vary = (v: number) => v * (1 + (rand() * 2 - 1) * amount);
   return {
     ...base,

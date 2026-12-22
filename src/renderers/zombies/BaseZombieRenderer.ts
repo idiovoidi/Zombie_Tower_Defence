@@ -1116,7 +1116,7 @@ export function getActiveFilterFlashCount(): number {
  * Tint used for a flash once the filter budget is spent. Tint can only darken, so the flash
  * colour is lifted halfway to white: it still reads as a coloured hit without blacking the body out.
  */
-export function tintFlashColor(color: number): number {
+function tintFlashColor(color: number): number {
   const lift = (c: number) => Math.round(c + (255 - c) * 0.5);
   return (lift((color >> 16) & 255) << 16) | (lift((color >> 8) & 255) << 8) | lift(color & 255);
 }

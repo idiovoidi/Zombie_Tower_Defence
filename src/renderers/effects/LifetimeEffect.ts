@@ -51,18 +51,4 @@ export abstract class LifetimeEffect extends Graphics {
     this.scale.set(1);
     this.clear();
   }
-
-  /**
-   * Get the current progress from 0 to 1
-   */
-  protected getProgress(): number {
-    return Math.min(this.lifetime / this.maxLifetime, 1);
-  }
-
-  /**
-   * Get remaining progress from 1 to 0
-   */
-  protected getFadeProgress(): number {
-    return 1 - this.getProgress();
-  }
 }

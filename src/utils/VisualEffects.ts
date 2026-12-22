@@ -1,71 +1,10 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { type Container, Graphics } from 'pixi.js';
 import { ResourceCleanupManager } from './ResourceCleanupManager';
 
 // biome-ignore lint/complexity/noStaticOnlyClass: Stateless utility effects
 export class VisualEffects {
   // Create a damage indicator that floats upward
   private static activeShakes = new Map<Container, { x: number; y: number }>();
-
-  // Create a damage indicator that floats upward
-  public static createDamageIndicator(
-    container: Container,
-    x: number,
-    y: number,
-    _damage: number
-  ): void {
-    const roundedDamage = Math.round(_damage);
-    if (roundedDamage <= 0) return;
-
-    const damageText = new Text({
-      text: roundedDamage.toString(),
-      style: {
-        fontFamily: 'Arial Black, Impact, sans-serif',
-        fontSize: 16,
-        fill: 0xff3333,
-        stroke: { color: 0x000000, width: 3 },
-        fontWeight: 'bold',
-      },
-    });
-
-    damageText.anchor.set(0.5);
-    damageText.position.set(x, y - 10);
-    container.addChild(damageText);
-
-    const duration = 800;
-    // Register as persistent effect for immediate cleanup on wave/game end
-    ResourceCleanupManager.registerPersistentEffect(damageText, {
-      type: 'damage_indicator',
-      duration: duration,
-    });
-
-    const startTime = performance.now();
-    const startY = damageText.position.y;
-
-    const animate = () => {
-      if (damageText.destroyed) {
-        return;
-      }
-
-      const elapsed = performance.now() - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-
-      // Drift upward
-      damageText.position.y = startY - progress * 40;
-      damageText.alpha = 1 - progress;
-
-      if (progress < 1) {
-        requestAnimationFrame(animate);
-      } else {
-        if (!damageText.destroyed) {
-          ResourceCleanupManager.unregisterPersistentEffect(damageText);
-          container.removeChild(damageText);
-          damageText.destroy();
-        }
-      }
-    };
-
-    requestAnimationFrame(animate);
-  }
 
   // Trigger screen shake on a target container
   public static triggerScreenShake(container: Container, intensity = 6, duration = 300): void {
@@ -173,40 +112,5 @@ export class VisualEffects {
     };
 
     animate();
-  }
-
-  // Create a health bar for a game object
-  // NOTE: Caller is responsible for destroying the returned Container and its Graphics children
-  public static createHealthBar(
-    container: Container,
-    x: number,
-    y: number,
-    width: number,
-    height: number
-  ): Container {
-    const healthBar = new Container();
-
-    // Background (red)
-    const bg = new Graphics();
-    bg.rect(0, 0, width, height).fill(0xff0000);
-    healthBar.addChild(bg);
-
-    // Foreground (green)
-    const fg = new Graphics();
-    fg.rect(0, 0, width, height).fill(0x00ff00);
-    healthBar.addChild(fg);
-
-    healthBar.position.set(x, y);
-    container.addChild(healthBar);
-
-    return healthBar;
-  }
-
-  // Update health bar fill percentage
-  public static updateHealthBar(healthBar: Container, percentage: number): void {
-    if (healthBar.children.length >= 2) {
-      const fg = healthBar.children[1] as Graphics;
-      fg.width = (fg.parent as Graphics).width * (percentage / 100);
-    }
   }
 }

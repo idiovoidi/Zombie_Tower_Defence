@@ -5,7 +5,7 @@ export const GameConfig = {
   SCREEN_HEIGHT: 768,
 
   // UI Layout dimensions
-  UI_SHOP_WIDTH: 220,
+  UI_SHOP_WIDTH: 256,
   UI_BOTTOM_BAR_HEIGHT: 80,
 
   // Game states

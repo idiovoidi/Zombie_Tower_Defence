@@ -1,173 +1,111 @@
-import { type Container, Text } from 'pixi.js';
-import { GameConfig } from '../config/gameConfig';
-import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../config/uiTheme';
-import { starText } from '../managers/CampaignProgress';
-import { MetalUI } from './theme/MetalUI';
-import { UIComponent } from './UIComponent';
+import { Graphics } from 'pixi.js';
+import { UI_COLORS } from '../config/uiTheme';
+import { END_W, EndScreen } from './EndScreen';
+import { starPoints } from './theme/icons';
 
 export interface VictorySummary {
-  score: number;
   wave: number;
   livesRemaining: number;
+  startingLives: number;
   /** 1-3 stars for lives kept. */
-  stars?: number;
-  /** True when this beat the level's previous star rating. */
-  newBestStars?: boolean;
+  stars: number;
+  /** Stars this win added to the campaign total. */
+  starsGained: number;
+  /** Stars waiting to be spent in the camp. */
+  starsFree: number;
   /** Display names of levels unlocked by this win. */
   unlockedLevelNames: string[];
+  /** Name of the level NEXT SECTOR leads to; null when there is none. */
+  nextLevelName: string | null;
+  isCustomMap: boolean;
 }
 
-/** Shown when the final wave of a level is cleared. */
-export class VictoryScreen extends UIComponent {
-  private starsText: Text;
-  private scoreText: Text;
-  private detailText: Text;
-  private unlockText: Text;
+/** The final wave of a level is cleared. */
+export class VictoryScreen extends EndScreen {
+  private hasNext = false;
+  private onNextLevelCallback: (() => void) | null = null;
+  private onCampCallback: (() => void) | null = null;
   private onLevelSelectCallback: (() => void) | null = null;
   private onMainMenuCallback: (() => void) | null = null;
   private onEditMapCallback: (() => void) | null = null;
-  private fullMenuButton: Container;
-  private halfMenuButton: Container;
-  private editMapButton: Container;
 
   constructor() {
-    super();
-
-    const { SCREEN_WIDTH: w, SCREEN_HEIGHT: h } = GameConfig;
-    const panelW = 480;
-    const panelH = 410;
-
-    this.addChild(MetalUI.createOverlay(w, h, 0.75));
-
-    const panel = MetalUI.createMenuPanel({
-      screenWidth: w,
-      screenHeight: h,
-      width: panelW,
-      height: panelH,
-      offsetY: -10,
-      title: 'CAMP SECURED',
-      subtitle: 'ALL WAVES CLEARED',
-      titleBarY: 22,
-      titleColor: UI_COLORS.READY,
-    });
-    this.addChild(panel);
-
-    const title = MetalUI.createStencilText('VICTORY', {
-      fontSize: 42,
-      fill: UI_COLORS.READY,
-      letterSpacing: 4,
-      strokeWidth: 4,
-    });
-    title.anchor.set(0.5);
-    title.position.set(panelW / 2, 98);
-    panel.addChild(title);
-
-    this.starsText = new Text({
-      text: '',
-      style: {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: 34,
-        fill: UI_COLORS.WARNING,
-        letterSpacing: 6,
-      },
-    });
-    this.starsText.anchor.set(0.5);
-    this.starsText.position.set(panelW / 2, 140);
-    panel.addChild(this.starsText);
-
-    this.scoreText = MetalUI.createMonoText('SCORE: 0', 24, UI_COLORS.WARNING);
-    this.scoreText.anchor.set(0.5);
-    this.scoreText.position.set(panelW / 2, 178);
-    panel.addChild(this.scoreText);
-
-    this.detailText = MetalUI.createMonoText('', 14, UI_COLORS.TEXT_DIM);
-    this.detailText.anchor.set(0.5);
-    this.detailText.position.set(panelW / 2, 205);
-    panel.addChild(this.detailText);
-
-    this.unlockText = MetalUI.createMonoText('', 13, UI_COLORS.READY);
-    this.unlockText.anchor.set(0.5);
-    this.unlockText.position.set(panelW / 2, 230);
-    panel.addChild(this.unlockText);
-
-    const levelsButton = MetalUI.createMetalButton({
-      label: 'LEVEL SELECT',
-      variant: 'ready',
-      width: UI_LAYOUT.BUTTON_WIDTH,
-      height: UI_LAYOUT.BUTTON_HEIGHT,
-      fontSize: 18,
-      onClick: () => this.onLevelSelectCallback?.(),
-    });
-    levelsButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 255);
-    panel.addChild(levelsButton);
-
-    const menuButton = MetalUI.createMetalButton({
-      label: 'MAIN MENU',
-      variant: 'neutral',
-      width: UI_LAYOUT.BUTTON_WIDTH,
-      height: UI_LAYOUT.BUTTON_HEIGHT,
-      fontSize: 18,
-      onClick: () => this.onMainMenuCallback?.(),
-    });
-    menuButton.position.set((panelW - UI_LAYOUT.BUTTON_WIDTH) / 2, 320);
-    panel.addChild(menuButton);
-    this.fullMenuButton = menuButton;
-
-    // Custom maps: Main Menu and Edit Map share the row
-    const halfW = (UI_LAYOUT.BUTTON_WIDTH - 8) / 2;
-    const rowX = (panelW - UI_LAYOUT.BUTTON_WIDTH) / 2;
-    this.halfMenuButton = MetalUI.createMetalButton({
-      label: 'MAIN MENU',
-      variant: 'neutral',
-      width: halfW,
-      height: UI_LAYOUT.BUTTON_HEIGHT,
-      fontSize: 15,
-      onClick: () => this.onMainMenuCallback?.(),
-    });
-    this.halfMenuButton.position.set(rowX, 320);
-    panel.addChild(this.halfMenuButton);
-    this.editMapButton = MetalUI.createMetalButton({
-      label: 'EDIT MAP',
-      variant: 'ready',
-      width: halfW,
-      height: UI_LAYOUT.BUTTON_HEIGHT,
-      fontSize: 15,
-      onClick: () => this.onEditMapCallback?.(),
-    });
-    this.editMapButton.position.set(rowX + halfW + 8, 320);
-    panel.addChild(this.editMapButton);
-    this.setEditMapVisible(false);
-
-    const footer = new Text({
-      text: 'THE DEAD REST - FOR NOW',
-      style: {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: 9,
-        fill: UI_COLORS.TEXT_MUTED,
-        letterSpacing: 2,
-      },
-    });
-    footer.anchor.set(0.5);
-    footer.position.set(panelW / 2, panelH - 22);
-    panel.addChild(footer);
-
-    this.visible = false;
-  }
-
-  public update(_deltaTime: number): void {
-    // No animations needed
+    super('SECTOR HELD', UI_COLORS.READY, 500, () =>
+      this.hasNext ? this.onNextLevelCallback?.() : this.onLevelSelectCallback?.()
+    );
   }
 
   public showVictory(summary: VictorySummary): void {
-    this.starsText.text = summary.stars ? starText(summary.stars) : '';
-    this.scoreText.text = `SCORE: ${summary.score}`;
-    const best = summary.newBestStars ? '  ·  NEW BEST' : '';
-    this.detailText.text = `WAVE ${summary.wave}  ·  ${summary.livesRemaining} SURVIVORS${best}`;
-    this.unlockText.text =
-      summary.unlockedLevelNames.length > 0
-        ? `NEW SECTOR UNLOCKED: ${summary.unlockedLevelNames.join(', ').toUpperCase()}`
-        : '';
+    this.clearBody();
+    this.addStars(summary.stars);
+    const lost = summary.startingLives - summary.livesRemaining;
+    this.addLine(
+      lost <= 0
+        ? 'Nobody lost'
+        : `${summary.livesRemaining} of ${summary.startingLives} survivors made it`,
+      198,
+      26
+    );
+    let hint = '';
+    if (summary.stars === 2) {
+      hint = 'Lose nobody for the third star';
+    } else if (summary.stars === 1) {
+      hint = 'Keep half your survivors for two stars, all of them for three';
+    }
+    if (hint) {
+      this.addLine(hint, 234, 19, UI_COLORS.TEXT_DIM);
+    }
+    if (summary.unlockedLevelNames.length > 0) {
+      this.addLine(`Opened: ${summary.unlockedLevelNames.join(' and ')}`, 276, 22, UI_COLORS.RANGE);
+    }
+    if (summary.starsGained > 0) {
+      this.addLine(
+        `+${summary.starsGained} star${summary.starsGained === 1 ? '' : 's'} for the camp`,
+        306,
+        22,
+        UI_COLORS.ACCENT
+      );
+    }
+
+    this.hasNext = summary.nextLevelName !== null;
+    this.mainButton.labelText.text = summary.nextLevelName
+      ? `NEXT: ${summary.nextLevelName.toUpperCase()}`
+      : 'PICK A LEVEL';
+    const camp = summary.starsFree > 0 ? `CAMP (${summary.starsFree})` : 'CAMP';
+    this.setRow(
+      summary.isCustomMap
+        ? [
+            ['EDIT MAP', () => this.onEditMapCallback?.()],
+            ['MAIN MENU', () => this.onMainMenuCallback?.()],
+          ]
+        : [
+            [camp, () => this.onCampCallback?.()],
+            ['LEVELS', () => this.onLevelSelectCallback?.()],
+            ['MAIN MENU', () => this.onMainMenuCallback?.()],
+          ]
+    );
     this.visible = true;
+  }
+
+  private addStars(stars: number): void {
+    const g = new Graphics();
+    for (let i = 0; i < 3; i++) {
+      const size = i === 1 ? 44 : 34;
+      const lit = i < stars;
+      g.poly(starPoints((i - 1) * 92, i === 1 ? -6 : 4, size))
+        .fill(lit ? UI_COLORS.ACCENT : UI_COLORS.INK)
+        .stroke({ width: 3, color: lit ? 0x7d5216 : UI_COLORS.LINE });
+    }
+    g.position.set(END_W / 2, 140);
+    this.addBody(g);
+  }
+
+  public setNextLevelCallback(callback: () => void): void {
+    this.onNextLevelCallback = callback;
+  }
+
+  public setCampCallback(callback: () => void): void {
+    this.onCampCallback = callback;
   }
 
   public setLevelSelectCallback(callback: () => void): void {
@@ -176,13 +114,6 @@ export class VictoryScreen extends UIComponent {
 
   public setMainMenuCallback(callback: () => void): void {
     this.onMainMenuCallback = callback;
-  }
-
-  /** Show Edit Map next to Main Menu (after playing a custom map). */
-  public setEditMapVisible(visible: boolean): void {
-    this.fullMenuButton.visible = !visible;
-    this.halfMenuButton.visible = visible;
-    this.editMapButton.visible = visible;
   }
 
   public setEditMapCallback(callback: () => void): void {

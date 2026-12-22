@@ -12,11 +12,6 @@ export interface LevelData {
   startingLives: number;
   /** Waves to clear for victory. Omit for an endless level. */
   totalWaves?: number;
-  resourceModifiers: {
-    wood: number;
-    metal: number;
-    energy: number;
-  };
   unlockConditions?: {
     previousLevel?: string;
     minimumScore?: number;
@@ -64,77 +59,71 @@ export class LevelManager {
     this.levels.set('level1', {
       id: 'level1',
       name: 'Training Grounds',
-      description: 'A basic level for learning the game mechanics',
+      description: 'A quiet field with one fork. A good place to learn.',
       map: 'forked',
       difficulty: 'Easy',
-      startingMoney: 1000,
-      startingLives: 100,
+      startingMoney: 550,
+      startingLives: 30,
       totalWaves: 10,
-      resourceModifiers: { wood: 1.0, metal: 1.0, energy: 1.0 },
     });
 
     this.levels.set('level2', {
       id: 'level2',
       name: 'Forest Path',
-      description: 'Navigate through the dense forest with limited sight',
+      description: 'One winding track under the trees. Eyes open.',
       map: 'forest',
       difficulty: 'Normal',
-      startingMoney: 800,
-      startingLives: 80,
+      startingMoney: 450,
+      startingLives: 25,
       totalWaves: 12,
-      resourceModifiers: { wood: 1.5, metal: 0.8, energy: 1.0 },
       unlockConditions: { previousLevel: 'level1' },
     });
 
     this.levels.set('level3', {
       id: 'level3',
       name: 'Urban Maze',
-      description: 'Defend against waves in the tight city streets',
+      description: 'Tight streets, long corners, windows everywhere.',
       map: 'city',
       difficulty: 'Hard',
-      startingMoney: 600,
-      startingLives: 60,
+      startingMoney: 450,
+      startingLives: 25,
       totalWaves: 15,
-      resourceModifiers: { wood: 0.8, metal: 1.5, energy: 1.2 },
       unlockConditions: { previousLevel: 'level2' },
     });
 
     this.levels.set('level4', {
       id: 'level4',
       name: 'Factory Complex',
-      description: 'Navigate the industrial maze with limited resources',
+      description: 'The machines never stopped. Nobody is running them.',
       map: 'industrial',
       difficulty: 'Nightmare',
       startingMoney: 500,
-      startingLives: 50,
+      startingLives: 20,
       totalWaves: 18,
-      resourceModifiers: { wood: 0.6, metal: 1.8, energy: 1.5 },
       unlockConditions: { previousLevel: 'level3' },
     });
 
     this.levels.set('level5', {
       id: 'level5',
       name: 'Toxic Swamp',
-      description: 'Survive the treacherous wetlands with scarce metal',
+      description: 'Dead water, dead trees, dead that will not stay down.',
       map: 'swamp',
       difficulty: 'Nightmare',
-      startingMoney: 400,
-      startingLives: 40,
+      startingMoney: 500,
+      startingLives: 20,
       totalWaves: 20,
-      resourceModifiers: { wood: 2.0, metal: 0.5, energy: 1.0 },
       unlockConditions: { previousLevel: 'level4' },
     });
 
     this.levels.set('level6', {
       id: 'level6',
       name: 'Secret Laboratory',
-      description: 'The final challenge - hold the lab until the outbreak ends',
+      description: 'Where it started. Hold it and it ends here.',
       map: 'laboratory',
       difficulty: 'Nightmare',
-      startingMoney: 300,
-      startingLives: 30,
+      startingMoney: 550,
+      startingLives: 20,
       totalWaves: 22,
-      resourceModifiers: { wood: 0.5, metal: 0.5, energy: 2.0 },
       unlockConditions: { previousLevel: 'level5' },
     });
 
@@ -142,64 +131,59 @@ export class LevelManager {
     this.levels.set('level8', {
       id: 'level8',
       name: 'Endless Siege',
-      description: 'Beyond the last wave - how long can the camp hold?',
+      description: 'There is no last wave. How long can the camp hold?',
       map: 'laboratory',
       difficulty: 'Nightmare',
-      startingMoney: 300,
-      startingLives: 30,
-      resourceModifiers: { wood: 0.5, metal: 0.5, energy: 2.0 },
+      startingMoney: 550,
+      startingLives: 20,
       unlockConditions: { previousLevel: 'level6' },
     });
 
     this.levels.set('level7', {
       id: 'level7',
       name: 'The Long Road',
-      description: 'A wider battlefield — pan the camera to defend the full stretch',
+      description: 'A wide stretch of highway. Pan the map to hold all of it.',
       map: 'highway',
       difficulty: 'Normal',
-      startingMoney: 900,
-      startingLives: 80,
+      startingMoney: 450,
+      startingLives: 25,
       totalWaves: 15,
-      resourceModifiers: { wood: 1.0, metal: 1.0, energy: 1.0 },
       unlockConditions: { previousLevel: 'level1' },
     });
 
     this.levels.set('level9', {
       id: 'level9',
       name: 'The Crossroads',
-      description: 'The horde splits three ways - cover every lane before they meet',
+      description: 'Three lanes in, one camp at the end.',
       map: 'crossroads',
       difficulty: 'Normal',
-      startingMoney: 850,
-      startingLives: 80,
+      startingMoney: 500,
+      startingLives: 25,
       totalWaves: 14,
-      resourceModifiers: { wood: 1.0, metal: 1.2, energy: 1.0 },
       unlockConditions: { previousLevel: 'level7' },
     });
 
     this.levels.set('level10', {
       id: 'level10',
       name: 'Switchback Hill',
-      description: 'A long hairpin climb - place towers where the road doubles back',
+      description: 'Hairpins all the way up. Build where the road doubles back.',
       map: 'switchback',
       difficulty: 'Hard',
-      startingMoney: 600,
-      startingLives: 60,
+      startingMoney: 500,
+      startingLives: 20,
       totalWaves: 16,
-      resourceModifiers: { wood: 1.2, metal: 1.0, energy: 1.0 },
       unlockConditions: { previousLevel: 'level3' },
     });
 
     this.levels.set('level11', {
       id: 'level11',
       name: 'Twin Forks',
-      description: 'Two forks in a row - the dead split, rejoin, then split again',
+      description: 'They split, join up, then split again.',
       map: 'twinforks',
       difficulty: 'Nightmare',
-      startingMoney: 450,
-      startingLives: 45,
+      startingMoney: 500,
+      startingLives: 20,
       totalWaves: 20,
-      resourceModifiers: { wood: 0.8, metal: 1.4, energy: 1.2 },
       unlockConditions: { previousLevel: 'level4' },
     });
 
@@ -351,6 +335,13 @@ export class LevelManager {
   /** Remember the furthest wave reached on a level. Returns true for a new best. */
   public getStars(levelId: string): number {
     return this.progress.getStars(levelId);
+  }
+
+  /** Stars across the campaign (Endless has none to give). */
+  public getTotalStars(): number {
+    return this.getAllCampaignLevels()
+      .filter(level => level.totalWaves !== undefined)
+      .reduce((sum, level) => sum + this.getStars(level.id), 0);
   }
 
   public recordStars(levelId: string, stars: number): boolean {

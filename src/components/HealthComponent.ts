@@ -99,20 +99,4 @@ export class HealthComponent extends Component {
   public getHealthPercentage(): number {
     return (this.currentHealth / this.maxHealth) * 100;
   }
-
-  /**
-   * Sets the armor value, clamped between 0 and 100.
-   * @param armor The armor percentage (0-100)
-   */
-  public setArmor(armor: number): void {
-    this.armor = Math.max(0, Math.min(100, armor)); // Clamp between 0-100
-  }
-
-  /**
-   * Gets the current armor value.
-   * @returns The armor percentage (0-100)
-   */
-  public getArmor(): number {
-    return this.armor;
-  }
 }

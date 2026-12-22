@@ -1,6 +1,6 @@
-import { Container, type FederatedPointerEvent, Graphics, Text } from 'pixi.js';
+import { Container, type FederatedPointerEvent, Graphics, type Text } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
-import { UI_COLORS, UI_FONTS } from '../config/uiTheme';
+import { UI_COLORS } from '../config/uiTheme';
 import { MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
@@ -15,26 +15,26 @@ export interface SettingsSound {
 
 /** Key, what it does. Shown on the controls list. */
 export const CONTROLS: ReadonlyArray<readonly [string, string]> = [
-  ['1 - 7', 'Pick a tower to build'],
-  ['Click map', 'Build the picked tower'],
+  ['1 - 7', 'Pick a tower, then click to build'],
   ['Right-click / Esc', 'Cancel building'],
-  ['Click tower', 'Upgrade, sell, aim; Esc closes'],
-  ['T', 'Change aim of the selected tower'],
-  ['Space', 'Start next wave / pause'],
-  ['P / Esc', 'Pause and resume'],
-  ['Shift + 1 - 4', 'Speed 0.5x / 1x / 2x / 4x'],
-  ['V', 'Sound on / off'],
+  ['Click a tower', 'Upgrade, aim, repair or sell it'],
+  ['T', 'Change what the selected tower aims at'],
+  ['Space', 'Send the next wave, or pause'],
+  ['P', 'Pause and resume'],
+  ['Shift + 1 - 4', 'Game speed'],
+  ['Q / E / R', 'Airstrike, barricade, repairs'],
+  ['V', 'Sound on or off'],
   ['H', 'Open or close this screen'],
-  ['Q / E / R', 'Airstrike / barricade / repair crew'],
-  ['Click camp', 'Camp upgrades'],
+  ['Wheel / arrows', 'Zoom and move the map'],
   ['Tap, tap again', 'Touch: aim a tower, then build it'],
   ['Hold', 'Touch: cancel building'],
   ['Drag / pinch', 'Touch: move and zoom the map'],
 ];
 
-const PANEL_W = 560;
-const PANEL_H = 626;
-const SLIDER_W = 300;
+const PANEL_W = 580;
+const PANEL_H = 660;
+const PAD = 44;
+const SLIDER_W = 290;
 const SLIDER_H = 10;
 
 /** Slider position (0..1) for a pointer x inside the track, clamped and snapped to 5%. */
@@ -45,7 +45,7 @@ export function sliderValueAt(localX: number, trackWidth: number): number {
 
 /**
  * Settings and controls screen: master volume slider, sound on/off and the list of controls.
- * Opened from the gear button on the speed rail, the main menu, or the H key.
+ * Opened from the gear button by the level name, the main menu, or the H key.
  */
 export class SettingsPanel extends UIComponent {
   private readonly sound: SettingsSound | null;
@@ -104,61 +104,51 @@ export class SettingsPanel extends UIComponent {
       screenHeight: h,
       width: PANEL_W,
       height: PANEL_H,
-      offsetY: 0,
       title: 'SETTINGS',
-      subtitle: 'SOUND AND CONTROLS',
-      titleBarY: 20,
-      titleColor: UI_COLORS.WARNING,
     });
     panel.eventMode = 'static';
     this.addChild(panel);
 
-    let y = 88;
-    panel.addChild(this.makeLabel('VOLUME', 40, y));
-    this.buildSlider(panel, 140, y + 4);
-    this.volumeText = this.makeLabel('100%', 140 + SLIDER_W + 14, y, UI_COLORS.TEXT);
+    let y = 92;
+    panel.addChild(this.makeLabel('Volume', PAD, y, UI_COLORS.TEXT, 20));
+    this.buildSlider(panel, 140, y + 8);
+    this.volumeText = this.makeLabel('100%', 140 + SLIDER_W + 16, y, UI_COLORS.TEXT, 20);
     panel.addChild(this.volumeText);
 
-    y += 34;
+    y += 40;
     if (this.sound) {
       const sound = this.sound;
       this.soundButton = MetalUI.createMetalButton({
         label: 'SOUND: ON',
         variant: 'neutral',
         width: 160,
-        height: 34,
-        fontSize: 14,
+        height: 36,
+        fontSize: 18,
         onClick: () => sound.toggleMute(),
       });
       this.soundButton.position.set(140, y);
       panel.addChild(this.soundButton);
-      const hint = this.makeLabel('(or press V)', 312, y + 9, UI_COLORS.TEXT_MUTED, 12);
-      panel.addChild(hint);
     }
 
-    y += 52;
-    panel.addChild(this.makeLabel('CONTROLS', 40, y, UI_COLORS.WARNING));
-    y += 24;
+    y += 58;
+    const line = new Graphics();
+    line.rect(PAD, y, PANEL_W - PAD * 2, 1).fill(UI_COLORS.LINE);
+    panel.addChild(line);
+    y += 16;
     for (const [key, action] of CONTROLS) {
-      panel.addChild(this.makeLabel(key, 48, y, UI_COLORS.READY, 13));
-      panel.addChild(this.makeLabel(action, 220, y, UI_COLORS.TEXT_DIM, 13));
-      y += 21;
+      panel.addChild(this.makeLabel(key, PAD, y, UI_COLORS.ACCENT, 18));
+      panel.addChild(this.makeLabel(action, 210, y, UI_COLORS.TEXT, 18));
+      y += 25;
     }
-
-    y += 6;
-    panel.addChild(
-      this.makeLabel('Game speed and tower aim are remembered.', 48, y, UI_COLORS.TEXT_MUTED, 12)
-    );
 
     const closeButton = MetalUI.createMetalButton({
       label: 'CLOSE',
       variant: 'ready',
-      width: 180,
-      height: 40,
-      fontSize: 16,
+      width: 200,
+      height: 48,
       onClick: () => this.close(),
     });
-    closeButton.position.set((PANEL_W - 180) / 2, PANEL_H - 58);
+    closeButton.position.set((PANEL_W - 200) / 2, PANEL_H - 72);
     panel.addChild(closeButton);
   }
 
@@ -170,8 +160,8 @@ export class SettingsPanel extends UIComponent {
     this.track = new Graphics();
     this.track
       .roundRect(0, 0, SLIDER_W, SLIDER_H, 4)
-      .fill(UI_COLORS.METAL_DARK)
-      .stroke({ width: 2, color: UI_COLORS.METAL_LIGHT });
+      .fill(UI_COLORS.INK)
+      .stroke({ width: 2, color: UI_COLORS.LINE_BRIGHT });
     // Taller invisible hit area so the thin track is easy to grab
     this.track.rect(0, -10, SLIDER_W, SLIDER_H + 20).fill({ color: 0x000000, alpha: 0.001 });
     this.track.eventMode = 'static';
@@ -185,7 +175,7 @@ export class SettingsPanel extends UIComponent {
     this.knob = new Graphics();
     this.knob
       .circle(0, SLIDER_H / 2, 9)
-      .fill(UI_COLORS.WARNING)
+      .fill(UI_COLORS.ACCENT)
       .stroke({ width: 2, color: 0 });
     this.knob.eventMode = 'none';
     slider.addChild(this.knob);
@@ -220,7 +210,7 @@ export class SettingsPanel extends UIComponent {
     if (volume > 0) {
       this.fill
         .roundRect(0, 0, volume * SLIDER_W, SLIDER_H, 4)
-        .fill(muted ? UI_COLORS.TEXT_MUTED : UI_COLORS.READY_DIM);
+        .fill(muted ? UI_COLORS.TEXT_MUTED : UI_COLORS.ACCENT);
     }
     this.volumeText.text = muted ? 'MUTED' : `${Math.round(volume * 100)}%`;
     if (this.soundButton) {
@@ -228,18 +218,9 @@ export class SettingsPanel extends UIComponent {
     }
   }
 
-  private makeLabel(
-    text: string,
-    x: number,
-    y: number,
-    fill: number = UI_COLORS.TEXT_DIM,
-    size = 15
-  ): Text {
-    const t = new Text({
-      text,
-      style: { fontFamily: UI_FONTS.MONO, fontSize: size, fill, fontWeight: 'bold' },
-    });
-    t.position.set(x, y);
-    return t;
+  private makeLabel(text: string, x: number, y: number, fill: number, size: number): Text {
+    const label = MetalUI.createText(text, size, fill);
+    label.position.set(x, y);
+    return label;
   }
 }

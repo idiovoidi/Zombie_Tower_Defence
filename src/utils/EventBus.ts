@@ -13,6 +13,7 @@ export interface EventSubscription {
 
 export const GameEvents = {
   // Wave events
+  RUN_START: 'run:start',
   WAVE_START: 'wave:start',
   WAVE_COMPLETE: 'wave:complete',
   WAVE_END: 'wave:end',
@@ -43,6 +44,7 @@ export const GameEvents = {
   TOWER_REPAIRED: 'combat:tower:repaired',
   ABILITY_USED: 'combat:ability:used',
   DAMAGE_DEALT: 'combat:damage:dealt',
+  COMBO: 'combat:combo',
 
   // Combat visualization
   TARGET_HIT: 'combat:target:hit',
@@ -63,6 +65,8 @@ export type GameEventType = (typeof GameEvents)[keyof typeof GameEvents];
  * Payload contract per event. Entity refs stay `unknown` so utils stays a leaf.
  */
 export type GameEventPayloadMap = {
+  /** A level was set up and its build phase is open (wave 1 hasn't started). */
+  [GameEvents.RUN_START]: { levelId: string };
   [GameEvents.WAVE_START]: { wave: number };
   [GameEvents.WAVE_COMPLETE]: { wave: number; zombiesSpawned: number; livesLost: number };
   [GameEvents.WAVE_END]: undefined;
@@ -87,6 +91,8 @@ export type GameEventPayloadMap = {
     stars: number;
     /** True when this beat the level's previous star rating. */
     newBestStars: boolean;
+    /** Stars this win added to the campaign total. */
+    starsGained: number;
   };
   [GameEvents.GAME_PAUSE]: undefined;
   [GameEvents.GAME_RESUME]: undefined;
@@ -128,6 +134,8 @@ export type GameEventPayloadMap = {
     zombieY?: number;
     zombieId?: string;
   };
+  /** Two towers worked together on a zombie (see config/combos). */
+  [GameEvents.COMBO]: { kind: string; x: number; y: number };
   [GameEvents.TARGET_HIT]: {
     tower: unknown;
     target: unknown;
@@ -266,15 +274,7 @@ export class EventBus {
     }
   }
 
-  public clearEvent(event: GameEventType | string): void {
-    this.listeners.delete(event);
-  }
-
   public clearAll(): void {
     this.listeners.clear();
-  }
-
-  public listenerCount(event: GameEventType | string): number {
-    return this.listeners.get(event)?.size ?? 0;
   }
 }

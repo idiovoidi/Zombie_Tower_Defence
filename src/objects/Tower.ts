@@ -1,6 +1,4 @@
 import { Container, Graphics, Text } from 'pixi.js';
-import type { ITowerRenderer } from '@/renderers/towers/ITowerRenderer';
-import { TowerRendererFactory } from '@/renderers/towers/TowerRendererFactory';
 import { HealthComponent } from '../components/HealthComponent';
 import { TransformComponent } from '../components/TransformComponent';
 import { TOWER_MAX_LEVEL } from '../config/balanceConstants';
@@ -15,6 +13,7 @@ import {
   SPECIALTY_LEVEL,
   type TowerSpecialty,
 } from '../config/towerSpecialties';
+import { UI_COLORS, UI_FONTS } from '../config/uiTheme';
 import { getTowerRuntime } from '../core/towerRuntime';
 import type { TowerManager } from '../managers/TowerManager';
 import { BarrelHeatGlow } from '../renderers/effects/BarrelHeatGlow';
@@ -22,6 +21,8 @@ import { ambientGlowAlpha, shotGlowAlpha } from '../renderers/lighting/glowMath'
 import { lightingManager } from '../renderers/lighting/LightingManager';
 import { getTowerLightingFilter } from '../renderers/lighting/TowerLightingFilter';
 import { drawTowerShadow } from '../renderers/lighting/TowerShadow';
+import { TowerRenderer } from '../renderers/towers/TowerRenderer';
+import { muzzleDistance } from '../renderers/towers/towerArt';
 import type { TowerEffects } from '../types/tower-internal';
 import { EffectCleanupManager } from '../utils/EffectCleanupManager';
 import { type EventBus, GameEvents } from '../utils/EventBus';
@@ -90,6 +91,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   private upgradeLevel = 1;
   private maxUpgradeLevel = TOWER_MAX_LEVEL;
   private upgradeCost = 100;
+  private pricePaid = 0;
   private visual: Graphics;
   private shadow: Graphics;
   private shotGlow: Graphics;
@@ -102,7 +104,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   private shotGlowAgeMs = Number.POSITIVE_INFINITY;
   private unsubscribeLight: (() => void) | null = null;
   private barrel: Container; // Separate barrel for rotation
-  private renderer: ITowerRenderer; // Renderer for visual representation
+  private readonly renderer = new TowerRenderer();
   private rangeVisualizer: TowerRangeVisualizer;
   private towerManager: TowerManager;
   private currentRotation = 0;
@@ -216,9 +218,6 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     // Create barrel as separate container for rotation (holds graphics + effects)
     this.barrel = new Container();
     this.addChild(this.barrel);
-
-    // Assign renderer via factory
-    this.renderer = TowerRendererFactory.create(type);
 
     // Initial render
     this.updateVisual();
@@ -529,11 +528,6 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     this.applyRecoil();
   }
 
-  /** Current barrel kick-back (px), for tests. */
-  public getRecoil(): number {
-    return this.recoil;
-  }
-
   /** Ease the kick and the body squash back to rest (game time, so it pauses with the game). */
   private updateRecoil(deltaTime: number): void {
     if (this.recoil === 0 && this.bodyPunch === 0) {
@@ -581,6 +575,15 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   // Hide tower range visualization
   public hideRange(): void {
     this.rangeVisualizer.hideRange();
+  }
+
+  /** What the player paid to build it (sell value follows this). */
+  public getPricePaid(): number {
+    return this.pricePaid;
+  }
+
+  public setPricePaid(price: number): void {
+    this.pricePaid = price;
   }
 
   /**
@@ -731,7 +734,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     } else {
       if (!this.healthBar) {
         this.healthBar = new Graphics();
-        this.healthBar.position.set(0, -30);
+        this.healthBar.position.set(0, -32);
         this.addChild(this.healthBar);
       }
       const width = 28;
@@ -803,23 +806,14 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     }
   }
 
-  // Get projectile spawn position (at barrel tip)
+  /** Where shots leave the drawn muzzle (the barrel's local forward is +Y). */
   public getProjectileSpawnPosition(): { x: number; y: number } {
-    // Use config-based barrel length to eliminate switch statement
-    const stats = getTowerStats(this.type);
-    const baseLength = stats?.barrelLength ?? 20;
-    const upgradeBonus = stats?.barrelLengthUpgradeBonus ?? 0;
-    const barrelLength = baseLength + this.upgradeLevel * upgradeBonus;
-
-    // The barrel's local forward is +Y, so the aim direction is rotation + 90 degrees (this used to
-    // subtract 90, which put the shot behind the shooter). The drawn muzzles sit close to the
-    // pivot, so half the configured length lands just past them
     const angle = this.currentRotation + Math.PI / 2;
-    const reach = barrelLength * 0.5;
-    const spawnX = this.position.x + Math.cos(angle) * reach;
-    const spawnY = this.position.y + Math.sin(angle) * reach;
-
-    return { x: spawnX, y: spawnY };
+    const reach = muzzleDistance(this.type, this.upgradeLevel);
+    return {
+      x: this.position.x + Math.cos(angle) * reach,
+      y: this.position.y + Math.sin(angle) * reach,
+    };
   }
 
   public getTargetMode(): TargetMode {
@@ -849,7 +843,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     }
     if (!this.specialtyBadge) {
       this.specialtyBadge = new Graphics();
-      this.specialtyBadge.position.set(-14, 18);
+      this.specialtyBadge.position.set(-25, 28);
       this.addChild(this.specialtyBadge);
     }
     this.specialtyBadge.clear();
@@ -875,14 +869,19 @@ export class Tower extends GameObject implements ITower, TowerEffects {
       const badge = new Container();
       const bg = new Graphics();
       bg.roundRect(-6, -6, 12, 12, 3).fill({ color: 0x1a1a1a, alpha: 0.85 });
-      bg.stroke({ width: 1, color: 0xffcc00, alpha: 0.9 });
+      bg.stroke({ width: 1, color: UI_COLORS.ACCENT, alpha: 0.9 });
       const label = new Text({
         text: '',
-        style: { fontSize: 9, fill: 0xffcc00, fontFamily: 'monospace', fontWeight: 'bold' },
+        style: {
+          fontSize: 11,
+          fill: UI_COLORS.ACCENT,
+          fontFamily: UI_FONTS.BODY,
+          fontWeight: '700',
+        },
       });
       label.anchor?.set(0.5);
       badge.addChild(bg, label);
-      badge.position.set(14, 18);
+      badge.position.set(27, 28);
       this.addChild(badge);
       this.aimBadge = badge;
       this.aimBadgeLabel = label;
@@ -964,8 +963,8 @@ export class Tower extends GameObject implements ITower, TowerEffects {
 
     // Create a highlight effect around the tower
     const highlight = new Graphics();
-    highlight.circle(0, 0, 25).fill({ color: 0xffff00, alpha: 0.3 }); // Yellow highlight with transparency
-    highlight.stroke({ width: 2, color: 0xffff00 });
+    highlight.ellipse(0, 6, 31, 27).fill({ color: UI_COLORS.ACCENT, alpha: 0.22 });
+    highlight.stroke({ width: 2.5, color: UI_COLORS.ACCENT });
 
     // Add highlight as a child but behind the main visual
     this.addChildAt(highlight, 0);
@@ -1033,10 +1032,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
    * Emits SNIPER_HIT event for CombatRenderer to handle visuals
    */
   public spawnSniperHitEffects(targetX: number, targetY: number, isHeadshot = false): void {
-    const rifleLength = 12 + this.upgradeLevel * 2;
-    const rifleTip = -12 + rifleLength;
-    const startX = this.x + Math.cos(this.barrel.rotation) * rifleTip;
-    const startY = this.y + Math.sin(this.barrel.rotation) * rifleTip;
+    const { x: startX, y: startY } = this.getProjectileSpawnPosition();
 
     // Emit event for CombatRenderer to handle visuals (enables headless simulation)
     this.eventBus.emit(GameEvents.SNIPER_HIT, {
@@ -1066,10 +1062,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
             return;
           }
 
-          const rifleLength = 12 + this.upgradeLevel * 2;
-          const rifleTip = -12 + rifleLength;
-          const startX = this.x + Math.cos(this.barrel.rotation) * rifleTip;
-          const startY = this.y + Math.sin(this.barrel.rotation) * rifleTip;
+          const { x: startX, y: startY } = this.getProjectileSpawnPosition();
 
           this.laserSight = new LaserSight(
             startX,
@@ -1098,10 +1091,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     this.currentTarget = { x: targetX, y: targetY };
 
     if (this.laserSight && this.type === GameConfig.TOWER_TYPES.SNIPER) {
-      const rifleLength = 12 + this.upgradeLevel * 2;
-      const rifleTip = -12 + rifleLength;
-      const startX = this.x + Math.cos(this.barrel.rotation) * rifleTip;
-      const startY = this.y + Math.sin(this.barrel.rotation) * rifleTip;
+      const { x: startX, y: startY } = this.getProjectileSpawnPosition();
 
       this.laserSight.updatePosition(startX, startY, targetX, targetY);
     }
@@ -1135,13 +1125,6 @@ export class Tower extends GameObject implements ITower, TowerEffects {
       }
       this.laserSight.destroy();
       this.laserSight = null;
-    }
-
-    // Clean up renderer
-    try {
-      this.renderer.destroy();
-    } catch (_error) {
-      // Renderer already destroyed
     }
 
     // Note: Shell casings and muzzle flashes are managed by EffectManager

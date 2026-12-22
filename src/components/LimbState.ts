@@ -30,10 +30,6 @@ export class LimbState extends Component {
     return { ...this.limbs };
   }
 
-  public hasLimb(limb: LimbId): boolean {
-    return this.limbs[limb];
-  }
-
   public bothLegsGone(): boolean {
     return !this.limbs.leftLeg && !this.limbs.rightLeg;
   }

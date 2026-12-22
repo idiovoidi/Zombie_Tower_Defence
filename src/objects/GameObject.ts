@@ -31,11 +31,6 @@ export class GameObject extends Container {
     return this.components.get(name) as T | undefined;
   }
 
-  // Check if this game object has a specific component
-  public hasComponent(name: string): boolean {
-    return this.components.has(name);
-  }
-
   // Update all components
   public update(deltaTime: number): void {
     if (!this.active) {
@@ -45,11 +40,6 @@ export class GameObject extends Container {
     for (const component of this.components.values()) {
       component.update(deltaTime);
     }
-  }
-
-  // Activate/deactivate the game object
-  public setActive(active: boolean): void {
-    this.active = active;
   }
 
   public isActive(): boolean {

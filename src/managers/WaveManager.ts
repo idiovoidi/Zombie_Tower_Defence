@@ -1,11 +1,3 @@
-/**
- * Wave Manager
- *
- * For wave balancing, use the WaveBalancing system in config/waveBalancing.ts
- * In browser console, type: waveBalance() to load balancing tools
- * Then use: printWaveBalance(1, 10) to see balance report
- */
-
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import {
@@ -14,12 +6,16 @@ import {
   shouldIncludeNecroTank,
   type ZombieGroup,
 } from '../config/waveTable';
-import type { Zombie } from '../objects/Zombie';
-import { ZombieFactory } from '../objects/ZombieFactory';
+import { createSeededRandom } from '../utils/seededRandom';
 import { ZombieStats } from '../utils/ZombieStats';
+import { countByType, hasLevelPlan, planWave, type Squad } from './wavePlanner';
 
 export type { ZombieGroup };
 
+/**
+ * Which zombies come, when. Campaign levels follow their own plan (wavePlanner); custom maps use
+ * the shared wave table plus whatever the map's author changed.
+ */
 export class WaveManager {
   /** Multiplier on authored spawn intervals (wider spacing between zombies). */
   public static readonly SPAWN_INTERVAL_SCALE = SPAWN_INTERVAL_SCALE;
@@ -73,6 +69,8 @@ export class WaveManager {
   private waveOverrides: Map<number, ZombieGroup[]> | null;
   /** Per-level pressure from the level's difficulty label (1 = Normal). */
   private baseDifficulty = 1.0;
+  /** Campaign level whose plan is running, or null for the shared wave table. */
+  private planLevel: string | null = null;
 
   constructor() {
     this.currentWave = 1;
@@ -146,6 +144,58 @@ export class WaveManager {
     return (this.waveData.get(wave) || []).map(g => ({ ...g }));
   }
 
+  /** Follow a campaign level's own waves (anything else falls back to the shared table). */
+  public setLevel(levelId: string | null): void {
+    this.planLevel = levelId !== null && hasLevelPlan(levelId) ? levelId : null;
+  }
+
+  /** The packs of a wave, in spawn order, with their timing. */
+  public getSquads(wave: number): Squad[] {
+    if (this.planLevel !== null) {
+      return planWave(this.planLevel, wave, this.baseDifficulty).squads;
+    }
+    return this.squadsFromTable(wave);
+  }
+
+  /** Name of a set-piece wave, if this is one. */
+  public getWaveTitle(wave: number): string | null {
+    return this.planLevel === null
+      ? null
+      : planWave(this.planLevel, wave, this.baseDifficulty).title;
+  }
+
+  /** How many of each type a wave brings, as they will actually spawn. */
+  public getWaveCounts(wave: number): Array<{ type: string; count: number }> {
+    return countByType(this.getSquads(wave));
+  }
+
+  /**
+   * The shared table lists groups; mix them into short packs so types arrive together instead of
+   * one group after another.
+   */
+  private squadsFromTable(wave: number): Squad[] {
+    const rand = createSeededRandom(wave * 7919 + 13);
+    const packs: Array<{ type: string; count: number; gapMs: number; key: number }> = [];
+    const groups =
+      wave === this.currentWave ? this.getCurrentWaveZombies() : this.getZombiesForWave(wave);
+    for (const group of groups) {
+      let left = this.calculateZombieCount(group.count, wave, group.type);
+      const gapMs = this.calculateSpawnRate(group.spawnInterval, wave, group.type) * 1000;
+      while (left > 0) {
+        const count = Math.min(left, 2 + Math.floor(rand() * 4));
+        packs.push({ type: group.type, count, gapMs, key: rand() });
+        left -= count;
+      }
+    }
+    packs.sort((a, b) => a.key - b.key);
+    let atMs = 0;
+    return packs.map(({ type, count, gapMs }) => {
+      const squad = { type, count, gapMs, atMs };
+      atMs += count * gapMs;
+      return squad;
+    });
+  }
+
   // Advance to next wave
   public nextWave(): void {
     this.currentWave++;
@@ -165,41 +215,6 @@ export class WaveManager {
   // Calculate zombie health based on wave number and type
   public static calculateZombieHealth(type: string, wave: number): number {
     return ZombieStats.calculateZombieHealth(type, wave);
-  }
-
-  // Calculate zombie damage based on wave number and type
-  public calculateZombieDamage(type: string, wave: number): number {
-    let baseDamage = 10;
-
-    switch (type) {
-      case GameConfig.ZOMBIE_TYPES.BASIC:
-        baseDamage = 10;
-        break;
-      case GameConfig.ZOMBIE_TYPES.FAST:
-        baseDamage = 8;
-        break;
-      case GameConfig.ZOMBIE_TYPES.TANK:
-        baseDamage = 25;
-        break;
-      case GameConfig.ZOMBIE_TYPES.ARMORED:
-        baseDamage = 15;
-        break;
-      case GameConfig.ZOMBIE_TYPES.SWARM:
-        baseDamage = 5;
-        break;
-      case GameConfig.ZOMBIE_TYPES.STEALTH:
-        baseDamage = 12;
-        break;
-      case GameConfig.ZOMBIE_TYPES.MECHANICAL:
-        baseDamage = 20;
-        break;
-      case GameConfig.ZOMBIE_TYPES.BOSS:
-        baseDamage = 40;
-        break;
-    }
-
-    // Scale damage based on wave (from design document)
-    return Math.floor(baseDamage + wave * 1.5);
   }
 
   /** Set the level's base difficulty (see DIFFICULTY_SCALE). Survives reset(). */
@@ -247,26 +262,5 @@ export class WaveManager {
 
     // A group that asks for zombies always spawns at least one
     return Math.max(baseCount > 0 ? 1 : 0, Math.floor(count));
-  }
-
-  // Create zombies for current wave
-  public createWaveZombies(): Zombie[] {
-    const zombies: Zombie[] = [];
-    const zombieGroups = this.getCurrentWaveZombies();
-
-    for (const group of zombieGroups) {
-      // Calculate adjusted count based on wave and difficulty
-      const adjustedCount = this.calculateZombieCount(group.count, this.currentWave, group.type);
-
-      for (let i = 0; i < adjustedCount; i++) {
-        // Create zombie using ZombieFactory
-        const zombie = ZombieFactory.createZombie(group.type, 50, 384, this.currentWave);
-        if (zombie) {
-          zombies.push(zombie);
-        }
-      }
-    }
-
-    return zombies;
   }
 }

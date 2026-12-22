@@ -1,5 +1,6 @@
 import { ABILITIES, ABILITY_ORDER } from '../../config/abilityConfig';
 import { GameConfig } from '../../config/gameConfig';
+import { getTowerTypeFromKey } from '../../config/hotkeyConfig';
 import type { GameManager } from '../../managers/GameManager';
 import type { InputManager } from '../../managers/InputManager';
 import { type TimeControlManager, TimeSpeed } from '../../managers/TimeControlManager';
@@ -30,8 +31,7 @@ function isActivePlayState(state: string): boolean {
 function trySelectTowerFromHotkey(
   key: string,
   gameManager: GameManager,
-  towerShop: TowerShop,
-  getTowerTypeFromKey: (hotkey: string) => string | null
+  towerShop: TowerShop
 ): boolean {
   const towerType = getTowerTypeFromKey(key);
   if (!towerType) {
@@ -136,55 +136,53 @@ export function bindKeyboardInput(
       return;
     }
 
-    import('../../config/hotkeyConfig').then(({ getTowerTypeFromKey, GAME_HOTKEYS }) => {
-      if (isPlaying && trySelectTowerFromHotkey(key, gameManager, towerShop, getTowerTypeFromKey)) {
+    if (isPlaying && trySelectTowerFromHotkey(key, gameManager, towerShop)) {
+      abilities.cancel();
+      return;
+    }
+
+    if (key === 'Escape') {
+      if (abilities.isArmed()) {
         abilities.cancel();
         return;
       }
-
-      if (key === GAME_HOTKEYS['ESCAPE'].key || key === 'Escape') {
-        if (abilities.isArmed()) {
-          abilities.cancel();
-          return;
-        }
-        // Escape cancels placement first, then clears a selected tower; otherwise it pauses / resumes
-        if (cancelTowerPlacement(gameManager, towerShop, timeControlManager)) {
-          return;
-        }
-        const placementManager = gameManager.getTowerPlacementManager();
-        if (isPlaying && placementManager.getSelectedTower()) {
-          placementManager.selectTower(null);
-          return;
-        }
-        if (isPlaying) {
-          timeControlManager.togglePause();
-        }
+      // Escape cancels placement first, then clears a selected tower; otherwise it pauses / resumes
+      if (cancelTowerPlacement(gameManager, towerShop, timeControlManager)) {
         return;
       }
-
-      if (key === GAME_HOTKEYS['SPACE'].key && isPlaying) {
-        // One owner for Space: start the next wave when it's ready, otherwise pause
-        if (currentState === GameConfig.GAME_STATES.WAVE_COMPLETE) {
-          startNextWaveIfReady(currentState, gameManager, bottomBar);
-        } else {
-          timeControlManager.togglePause();
-        }
+      const placementManager = gameManager.getTowerPlacementManager();
+      if (isPlaying && placementManager.getSelectedTower()) {
+        placementManager.selectTower(null);
         return;
       }
-
-      if ((key === 'p' || key === GAME_HOTKEYS['P'].key) && isPlaying) {
+      if (isPlaying) {
         timeControlManager.togglePause();
       }
+      return;
+    }
 
-      if (key.toLowerCase() === 'v' && !event.ctrlKey && !event.metaKey) {
-        gameManager.getSoundManager().toggleMute();
-        return;
+    if (key === ' ' && isPlaying) {
+      // One owner for Space: start the next wave when it's ready, otherwise pause
+      if (currentState === GameConfig.GAME_STATES.WAVE_COMPLETE) {
+        startNextWaveIfReady(currentState, gameManager, bottomBar);
+      } else {
+        timeControlManager.togglePause();
       }
+      return;
+    }
 
-      if (key.toLowerCase() === 't' && isPlaying && !event.ctrlKey && !event.metaKey) {
-        const tower = gameManager.getTowerPlacementManager().getSelectedTower();
-        tower?.cycleTargetMode();
-      }
-    });
+    if (key.toLowerCase() === 'p' && plainKey && isPlaying) {
+      timeControlManager.togglePause();
+    }
+
+    if (key.toLowerCase() === 'v' && !event.ctrlKey && !event.metaKey) {
+      gameManager.getSoundManager().toggleMute();
+      return;
+    }
+
+    if (key.toLowerCase() === 't' && isPlaying && !event.ctrlKey && !event.metaKey) {
+      const tower = gameManager.getTowerPlacementManager().getSelectedTower();
+      tower?.cycleTargetMode();
+    }
   });
 }

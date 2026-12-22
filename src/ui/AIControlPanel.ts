@@ -190,8 +190,4 @@ export class AIControlPanel extends UIComponent {
       this.updateVisuals();
     }
   }
-
-  public getEnabled(): boolean {
-    return this.isEnabled;
-  }
 }

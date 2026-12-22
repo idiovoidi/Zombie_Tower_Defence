@@ -67,11 +67,6 @@ export class EconomyState {
     return this.resourceManager.canAfford({ money: amount });
   }
 
-  // Upgrade / sell
-  public canUpgradeTower(tower: ITower): boolean {
-    return this.upgradeManager.canUpgrade(tower);
-  }
-
   public getUpgradeCost(tower: ITower): number {
     return this.upgradeManager.getUpgradeCost(tower).money;
   }
@@ -146,10 +141,6 @@ export class EconomyState {
 
   public getResourceManager(): ResourceManager {
     return this.resourceManager;
-  }
-
-  public getUpgradeManager(): UpgradeManager {
-    return this.upgradeManager;
   }
 
   public reset(startingMoney: number): void {

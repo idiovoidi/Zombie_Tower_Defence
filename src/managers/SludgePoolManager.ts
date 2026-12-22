@@ -3,6 +3,8 @@ import { GooCoatingEffect } from '../renderers/effects/GooCoatingEffect';
 import type { SludgePoolEffect } from '../renderers/effects/SludgePoolEffect';
 import type { ZombieSpatialQuery } from '../types/zombieSpatialQuery';
 
+const POOL_BEAT_MS = 500;
+
 /**
  * SludgePoolManager - Manages sludge pool effects and zombie slow interactions
  *
@@ -14,6 +16,7 @@ export class SludgePoolManager {
   private zombieGooEffects: Map<Zombie, GooCoatingEffect> = new Map();
   /** Zombies this manager slowed last frame, so they can be released when they leave. */
   private slowedZombies: Set<Zombie> = new Set();
+  private sinceHurtMs = 0;
 
   /**
    * Add a new sludge pool to track
@@ -23,19 +26,9 @@ export class SludgePoolManager {
   }
 
   /**
-   * Remove a sludge pool from tracking
-   */
-  public removePool(pool: SludgePoolEffect): void {
-    const index = this.activePools.indexOf(pool);
-    if (index > -1) {
-      this.activePools.splice(index, 1);
-    }
-  }
-
-  /**
    * Update sludge pool collisions and effects
    */
-  public update(spatialQuery: ZombieSpatialQuery): void {
+  public update(spatialQuery: ZombieSpatialQuery, deltaMs = 0): void {
     // Drop pools that have expired (they destroy themselves on a timer)
     for (let i = this.activePools.length - 1; i >= 0; i--) {
       if (!this.activePools[i].isPoolActive()) {
@@ -57,11 +50,14 @@ export class SludgePoolManager {
 
       for (const zombie of nearby) {
         zombie.applySlow(poolData.slowPercent);
+        zombie.slime();
         poolData.affectedZombies.add(zombie);
         slowedNow.add(zombie);
         this.applyGooCoating(zombie, poolData.slowPercent);
       }
     }
+
+    this.hurtInPools(deltaMs);
 
     // Zombies that walked out of every pool get their speed back
     for (const zombie of this.slowedZombies) {
@@ -73,6 +69,27 @@ export class SludgePoolManager {
 
     // Remove goo effects from zombies that are no longer slowed
     this.cleanupGooEffects();
+  }
+
+  /** Pools burn whoever stands in them, in beats of half a second (stacked pools don't add up). */
+  private hurtInPools(deltaMs: number): void {
+    this.sinceHurtMs += deltaMs;
+    if (this.sinceHurtMs < POOL_BEAT_MS) {
+      return;
+    }
+    this.sinceHurtMs = 0;
+    const worst = new Map<Zombie, number>();
+    for (const pool of this.activePools) {
+      const { damagePerSecond, affectedZombies } = pool.getPoolData();
+      for (const zombie of affectedZombies) {
+        worst.set(zombie, Math.max(worst.get(zombie) ?? 0, damagePerSecond));
+      }
+    }
+    for (const [zombie, dps] of worst) {
+      if (dps > 0 && !zombie.getIsDying()) {
+        zombie.takeDamage((dps * POOL_BEAT_MS) / 1000, 'Sludge');
+      }
+    }
   }
 
   /**

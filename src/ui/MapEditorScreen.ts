@@ -147,37 +147,37 @@ export class MapEditorScreen extends UIComponent {
     this.zoneLabels = new Container();
     this.mapListLayer = new Container();
 
-    const mono = (size: number, fill: number): Text =>
+    const small = (size: number, fill: number): Text =>
       new Text({
         text: '',
         style: {
-          fontFamily: UI_FONTS.MONO,
+          fontFamily: UI_FONTS.BODY,
           fontSize: size,
           fill,
           wordWrap: true,
           wordWrapWidth: SIDEBAR_INNER_WIDTH,
-          lineHeight: size + 5,
+          lineHeight: size + 3,
         },
       });
     this.statusText = new Text({
       text: '',
       style: {
         fontFamily: UI_FONTS.BODY,
-        fontSize: 13,
-        fill: UI_COLORS.WARNING,
+        fontSize: 16,
+        fill: UI_COLORS.ACCENT,
         wordWrap: true,
         wordWrapWidth: SIDEBAR_INNER_WIDTH,
       },
     });
-    this.metaText = mono(12, UI_COLORS.TEXT_DIM);
-    this.checkText = mono(12, UI_COLORS.TEXT);
-    this.waveInfoText = mono(12, UI_COLORS.TEXT);
-    this.mapsLabel = mono(12, UI_COLORS.TEXT_DIM);
+    this.metaText = small(15, UI_COLORS.TEXT_DIM);
+    this.checkText = small(15, UI_COLORS.TEXT);
+    this.waveInfoText = small(15, UI_COLORS.TEXT);
+    this.mapsLabel = small(15, UI_COLORS.TEXT_DIM);
     this.hintText = new Text({
       text: '',
       style: {
         fontFamily: UI_FONTS.BODY,
-        fontSize: 13,
+        fontSize: 16,
         fill: 0xffffff,
         stroke: { color: 0x000000, width: 3 },
       },
@@ -222,10 +222,6 @@ export class MapEditorScreen extends UIComponent {
     this.tool = 'road';
     this.statusMessage = 'New map. Tap the green gate by the graveyard to start the road.';
     this.refreshView();
-  }
-
-  public getDocument(): CustomMapDocument {
-    return applyToDocument(this.doc, this.graph, this.decorations);
   }
 
   public setBackCallback(cb: () => void): void {
@@ -315,14 +311,7 @@ export class MapEditorScreen extends UIComponent {
     const left = panelX + SIDEBAR_PADDING;
     const col2 = left + BTN_W + 8;
 
-    const titleBar = MetalUI.createTitleBar(
-      SIDEBAR_INNER_WIDTH,
-      46,
-      'MAP CREATOR',
-      'DESIGN YOUR BATTLEFIELD',
-      UI_COLORS.WARNING,
-      { fontSize: 10, fill: UI_COLORS.TEXT }
-    );
+    const titleBar = MetalUI.createTitleBar(SIDEBAR_INNER_WIDTH, 46, 'MAP CREATOR');
     titleBar.position.set(left, 14);
     this.addChild(titleBar);
 
@@ -525,7 +514,7 @@ export class MapEditorScreen extends UIComponent {
       variant,
       width: w,
       height: h,
-      fontSize: 12,
+      fontSize: 16,
       onClick,
     });
     // Rows sit 6 px apart and columns at least 4 px: fill half of each gap for fingers
@@ -893,7 +882,7 @@ export class MapEditorScreen extends UIComponent {
         text,
         style: {
           fontFamily: UI_FONTS.BODY,
-          fontSize: 11,
+          fontSize: 15,
           fill: color,
           letterSpacing: 2,
           stroke: { color: 0x000000, width: 3 },
@@ -1109,7 +1098,7 @@ export class MapEditorScreen extends UIComponent {
     this.tabMarker
       .clear()
       .rect(left + idx * (TAB_W + 5), 66 + BTN_H + 3, TAB_W, 4)
-      .fill(UI_COLORS.WARNING);
+      .fill(UI_COLORS.ACCENT);
 
     const toolPos: Record<EditorTool, [number, number]> = {
       road: [0, 112],
@@ -1122,7 +1111,7 @@ export class MapEditorScreen extends UIComponent {
     if (this.tab === 'build') {
       this.toolMarker
         .roundRect(left + col * (BTN_W + 8) - 3, y - 3, BTN_W + 6, BTN_H + 6, 5)
-        .stroke({ width: 2, color: UI_COLORS.WARNING });
+        .stroke({ width: 2, color: UI_COLORS.ACCENT });
     }
   }
 

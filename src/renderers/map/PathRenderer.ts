@@ -1,9 +1,10 @@
 import type { Graphics } from 'pixi.js';
-import { COLORS, PATH } from '../../config/visualConstants';
+import { type COLORS, PATH } from '../../config/visualConstants';
 import type { MapData } from '../../managers/MapManager';
-import type { Waypoint } from '../../managers/PathfindingManager';
+import type { Waypoint } from '../../path/pathGraph';
 import { ensurePathGraph, pathGraphToSegments } from '../../path/pathGraph';
 import { createSeededRandom, hashString } from '../../utils/seededRandom';
+import { mapColors, mapTheme, type RoadKind } from './mapThemes';
 
 /**
  * PathRenderer
@@ -21,6 +22,7 @@ import { createSeededRandom, hashString } from '../../utils/seededRandom';
 export class PathRenderer {
   private graphics: Graphics;
   private rand: () => number = Math.random;
+  private colors: Record<keyof typeof COLORS, number> = mapColors('');
 
   constructor(graphics: Graphics) {
     this.graphics = graphics;
@@ -36,6 +38,8 @@ export class PathRenderer {
       hashString(mapData.name) ^ (mapData.width * 17 + mapData.height * 41 + 0x50a7)
     );
 
+    this.colors = mapColors(mapData.name);
+    const { kind } = mapTheme(mapData.name).road;
     const pathWidth = PATH.WIDTH;
 
     for (const line of polylines) {
@@ -50,20 +54,71 @@ export class PathRenderer {
     for (const line of polylines) {
       this.renderSurfaceScuffs(line, pathWidth);
     }
-    for (const line of polylines) {
-      this.renderCenterTrack(line, pathWidth);
-    }
-    for (const line of polylines) {
-      this.renderTireTracks(line, pathWidth);
-    }
-    for (const line of polylines) {
-      this.renderPathTexture(line, pathWidth);
+    if (kind === 'dirt') {
+      for (const line of polylines) {
+        this.renderCenterTrack(line, pathWidth);
+      }
+      for (const line of polylines) {
+        this.renderTireTracks(line, pathWidth);
+      }
+      for (const line of polylines) {
+        this.renderPathTexture(line, pathWidth);
+      }
+    } else {
+      for (const line of polylines) {
+        this.renderMarkings(line, pathWidth, kind);
+      }
     }
     for (const line of polylines) {
       this.renderEdgeDetail(line, pathWidth);
     }
     for (const line of polylines) {
       this.renderEdgeWear(line, pathWidth);
+    }
+  }
+
+  /** Worn centre line and patches on asphalt; plate joints and bolts on steel or lab flooring. */
+  private renderMarkings(waypoints: Waypoint[], pathWidth: number, kind: RoadKind): void {
+    const half = pathWidth / 2;
+    for (const { curr, dx, dy, len, ux, uy, nx, ny } of pathSegments(waypoints)) {
+      if (kind === 'asphalt') {
+        for (let at = 14; at < len - 14; at += 34) {
+          if (this.rand() < 0.2) continue; // worn away
+          const x = curr.x + ux * at;
+          const y = curr.y + uy * at;
+          this.graphics
+            .moveTo(x, y)
+            .lineTo(x + ux * 16, y + uy * 16)
+            .stroke({ width: 3, color: 0xd8c27a, alpha: 0.35 + this.rand() * 0.35 });
+        }
+        for (let at = 20; at < len; at += 46) {
+          const off = (this.rand() - 0.5) * pathWidth * 0.7;
+          this.graphics
+            .ellipse(curr.x + ux * at + nx * off, curr.y + uy * at + ny * off, 7, 4)
+            .fill({ color: this.colors.PATH_INNER, alpha: 0.6 });
+        }
+        continue;
+      }
+      const joints = Math.max(1, Math.round(len / 40));
+      for (let j = 1; j < joints; j++) {
+        const x = curr.x + (dx * j) / joints;
+        const y = curr.y + (dy * j) / joints;
+        this.graphics
+          .moveTo(x - nx * half * 0.94, y - ny * half * 0.94)
+          .lineTo(x + nx * half * 0.94, y + ny * half * 0.94)
+          .stroke({ width: 1.5, color: this.colors.PATH_OUTER, alpha: 0.5 });
+        for (const side of [-1, 1]) {
+          this.graphics
+            .circle(x + nx * half * 0.72 * side + ux * 6, y + ny * half * 0.72 * side + uy * 6, 1.6)
+            .fill({ color: this.colors.PATH_OUTER, alpha: 0.6 });
+        }
+      }
+      for (const side of [-1, 1]) {
+        this.graphics
+          .moveTo(curr.x + nx * half * 0.86 * side, curr.y + ny * half * 0.86 * side)
+          .lineTo(curr.x + dx + nx * half * 0.86 * side, curr.y + dy + ny * half * 0.86 * side)
+          .stroke({ width: 2.5, color: 0xd9b04a, alpha: 0.4 });
+      }
     }
   }
 
@@ -124,7 +179,7 @@ export class PathRenderer {
     this.drawPathLine(waypoints, PATH.CORNER_RADIUS);
     this.graphics.stroke({
       width: pathWidth + PATH.OUTER_BORDER_WIDTH + PATH.SHOULDER_WIDTH,
-      color: COLORS.PATH_SHOULDER,
+      color: this.colors.PATH_SHOULDER,
       cap: 'round',
       join: 'round',
       alpha: PATH.SHOULDER_ALPHA,
@@ -135,7 +190,7 @@ export class PathRenderer {
     this.drawPathLine(waypoints, PATH.CORNER_RADIUS);
     this.graphics.stroke({
       width: pathWidth + PATH.OUTER_BORDER_WIDTH,
-      color: COLORS.PATH_OUTER,
+      color: this.colors.PATH_OUTER,
       cap: 'round',
       join: 'round',
     });
@@ -145,7 +200,7 @@ export class PathRenderer {
     this.drawPathLine(waypoints, PATH.CORNER_RADIUS);
     this.graphics.stroke({
       width: pathWidth,
-      color: COLORS.PATH_DIRT,
+      color: this.colors.PATH_DIRT,
       cap: 'round',
       join: 'round',
     });
@@ -155,7 +210,7 @@ export class PathRenderer {
     this.drawPathLine(waypoints, PATH.CORNER_RADIUS);
     this.graphics.stroke({
       width: pathWidth * PATH.SURFACE_LIGHT_FACTOR,
-      color: COLORS.PATH_DIRT_LIGHT,
+      color: this.colors.PATH_DIRT_LIGHT,
       cap: 'round',
       join: 'round',
       alpha: PATH.SURFACE_LIGHT_ALPHA,
@@ -166,7 +221,7 @@ export class PathRenderer {
     this.drawPathLine(waypoints, PATH.CORNER_RADIUS);
     this.graphics.stroke({
       width: pathWidth * PATH.INNER_WIDTH_FACTOR,
-      color: COLORS.PATH_INNER,
+      color: this.colors.PATH_INNER,
       cap: 'round',
       join: 'round',
       alpha: PATH.INNER_ALPHA,
@@ -194,7 +249,7 @@ export class PathRenderer {
             .lineTo(x1, y1)
             .stroke({
               width: PATH.TRACK_WIDTH + this.rand() * 0.8,
-              color: COLORS.PATH_TRACK,
+              color: this.colors.PATH_TRACK,
               alpha: PATH.TRACK_ALPHA * (0.75 + this.rand() * 0.35),
               cap: 'round',
             });
@@ -222,7 +277,7 @@ export class PathRenderer {
           this.graphics
             .ellipse(x + nx * off, y + ny * off, size, size * (0.5 + this.rand() * 0.4))
             .fill({
-              color: light ? COLORS.PATH_DIRT_LIGHT : COLORS.PATH_INNER,
+              color: light ? this.colors.PATH_DIRT_LIGHT : this.colors.PATH_INNER,
               alpha:
                 PATH.DIRT_PATCH_MIN_ALPHA +
                 this.rand() * (PATH.DIRT_PATCH_MAX_ALPHA - PATH.DIRT_PATCH_MIN_ALPHA),
@@ -237,9 +292,9 @@ export class PathRenderer {
           const py = y + ny * off;
           this.graphics
             .ellipse(px + 0.6, py + 0.6, size * 0.9, size * 0.5)
-            .fill({ color: COLORS.PATH_ROCK_SHADOW, alpha: 0.35 });
+            .fill({ color: this.colors.PATH_ROCK_SHADOW, alpha: 0.35 });
           this.graphics.ellipse(px, py, size, size * 0.7).fill({
-            color: COLORS.PATH_ROCK,
+            color: this.colors.PATH_ROCK,
             alpha: PATH.ROCK_MIN_ALPHA + this.rand() * (PATH.ROCK_MAX_ALPHA - PATH.ROCK_MIN_ALPHA),
           });
         }
@@ -259,7 +314,7 @@ export class PathRenderer {
           const off = (this.rand() - 0.5) * pathWidth * 0.3;
           this.graphics
             .ellipse(x + nx * off, y + ny * off, rx, rx * 0.45)
-            .fill({ color: COLORS.PATH_MUD, alpha: PATH.MUD_ALPHA });
+            .fill({ color: this.colors.PATH_MUD, alpha: PATH.MUD_ALPHA });
         }
 
         // Hairline cracks along path
@@ -273,7 +328,7 @@ export class PathRenderer {
             .moveTo(cx - ux * crackLen * 0.5, cy - uy * crackLen * 0.5)
             .lineTo(cx + nx * sway, cy + ny * sway)
             .lineTo(cx + ux * crackLen * 0.5, cy + uy * crackLen * 0.5)
-            .stroke({ width: 1, color: COLORS.PATH_CRACK, alpha: 0.4 });
+            .stroke({ width: 1, color: this.colors.PATH_CRACK, alpha: 0.4 });
         }
       }
     }
@@ -295,7 +350,7 @@ export class PathRenderer {
       pts.push(x + lx * cos - ly * sin, y + lx * sin + ly * cos);
     }
     this.graphics.poly(pts).fill({
-      color: COLORS.PATH_FOOTPRINT,
+      color: this.colors.PATH_FOOTPRINT,
       alpha:
         PATH.FOOTPRINT_MIN_ALPHA +
         this.rand() * (PATH.FOOTPRINT_MAX_ALPHA - PATH.FOOTPRINT_MIN_ALPHA),
@@ -317,7 +372,7 @@ export class PathRenderer {
         const y = curr.y + dy * t + ny * edgeDist * side;
         const size = PATH.EDGE_BLOB_SIZE * (0.6 + this.rand() * 0.8);
         this.graphics.ellipse(x, y, size, size * 0.55).fill({
-          color: this.rand() > 0.5 ? COLORS.PATH_OUTER : COLORS.PATH_SHOULDER,
+          color: this.rand() > 0.5 ? this.colors.PATH_OUTER : this.colors.PATH_SHOULDER,
           alpha: PATH.EDGE_BLOB_ALPHA,
         });
       }
@@ -328,7 +383,7 @@ export class PathRenderer {
     this.drawPathLine(waypoints, PATH.CORNER_RADIUS);
     this.graphics.stroke({
       width: pathWidth + PATH.HIGHLIGHT_BORDER_WIDTH,
-      color: COLORS.PATH_HIGHLIGHT,
+      color: this.colors.PATH_HIGHLIGHT,
       cap: 'round',
       join: 'round',
       alpha: PATH.HIGHLIGHT_ALPHA,

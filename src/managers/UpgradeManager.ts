@@ -47,7 +47,7 @@ export class UpgradeManager {
    * Total money invested in purchase + all upgrades already applied.
    */
   public getInvestedCost(tower: ITower): number {
-    let total = this.costCatalog.getTowerCost(tower.getType());
+    let total = tower.getPricePaid();
     const level = tower.getUpgradeLevel();
     for (let i = 1; i < level; i++) {
       total += this.costCatalog.calculateUpgradeCost(tower.getType(), i);
@@ -64,9 +64,5 @@ export class UpgradeManager {
 
   public getResourceManager(): ResourceManager {
     return this.resourceManager;
-  }
-
-  public getCostCatalog(): TowerCostCatalog {
-    return this.costCatalog;
   }
 }

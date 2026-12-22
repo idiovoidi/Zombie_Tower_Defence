@@ -25,12 +25,6 @@ export function starsForWin(livesRemaining: number, startingLives: number): numb
   return livesRemaining * 2 >= startingLives ? 2 : 1;
 }
 
-/** "★★☆" style text for a 0-3 rating. */
-export function starText(stars: number): string {
-  const n = Math.max(0, Math.min(3, Math.floor(stars)));
-  return '★'.repeat(n) + '☆'.repeat(3 - n);
-}
-
 const STORAGE_KEY = 'ztd.campaign.v1';
 
 function emptyData(): CampaignProgressData {
@@ -65,10 +59,6 @@ export class CampaignProgress {
 
   public isCompleted(levelId: string): boolean {
     return this.data.completed.includes(levelId);
-  }
-
-  public getCompleted(): string[] {
-    return [...this.data.completed];
   }
 
   public getBestWave(levelId: string): number {
@@ -126,11 +116,17 @@ export class CampaignProgress {
         return emptyData();
       }
       const parsed = JSON.parse(raw) as Partial<CampaignProgressData>;
+      const completed = Array.isArray(parsed.completed) ? parsed.completed.filter(isString) : [];
+      const stars = sanitizeStars(parsed.stars);
+      // Wins from before star ratings existed are worth one star
+      for (const id of completed) {
+        stars[id] ??= 1;
+      }
       return {
         unlocked: Array.isArray(parsed.unlocked) ? parsed.unlocked.filter(isString) : [],
-        completed: Array.isArray(parsed.completed) ? parsed.completed.filter(isString) : [],
+        completed,
         bestWave: sanitizeBestWave(parsed.bestWave),
-        stars: sanitizeStars(parsed.stars),
+        stars,
       };
     } catch {
       return emptyData();

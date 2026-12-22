@@ -85,20 +85,6 @@ export class EffectCleanupManager {
   }
 
   /**
-   * Unregister an interval (call this when interval completes normally)
-   */
-  public static unregisterInterval(interval: NodeJS.Timeout): void {
-    EffectCleanupManager.intervals.delete(interval);
-  }
-
-  /**
-   * Unregister a timeout (call this when timeout completes normally)
-   */
-  public static unregisterTimeout(timeout: NodeJS.Timeout): void {
-    EffectCleanupManager.timeouts.delete(timeout);
-  }
-
-  /**
    * Clear a specific interval and unregister it
    */
   public static clearInterval(interval: NodeJS.Timeout): void {

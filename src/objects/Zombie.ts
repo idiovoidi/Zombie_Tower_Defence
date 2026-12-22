@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { HealthComponent } from '../components/HealthComponent';
 import { LimbState } from '../components/LimbState';
 import { TransformComponent } from '../components/TransformComponent';
+import { CLOAK, COMBOS } from '../config/combos';
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import {
@@ -10,6 +11,7 @@ import {
   getDamageModifier,
   type TowerType,
 } from '../config/zombieResistances';
+import { zombieType } from '../config/zombieTypes';
 import { lightingManager } from '../renderers/lighting/LightingManager';
 import { lightCastTint } from '../renderers/lighting/zombieLighting';
 import { ZombieRendererFactory } from '../renderers/zombies';
@@ -29,6 +31,7 @@ import {
 } from './zombies/HealthBarSpec';
 import { KnockbackState } from './zombies/KnockbackState';
 import { LaneOffset } from './zombies/LaneOffset';
+import { MarkState } from './zombies/MarkState';
 import {
   getKnockbackResistance,
   getLaneSpread,
@@ -75,6 +78,9 @@ export class Zombie extends GameObject {
   /** True while a light colour cast is applied, so it can be cleared once the light is gone. */
   private hasLightCast = false;
   private burn = new BurnState();
+  private marks = new MarkState();
+  /** Stalkers: game time left in the open after being hit, stunned, slimed or set alight. */
+  private revealedMs = 0;
 
   constructor(type: string, x: number, y: number, wave: number) {
     super();
@@ -124,6 +130,8 @@ export class Zombie extends GameObject {
     this.scale.set(1);
     this.lateralStagger.reset();
     this.speedBonus = 0;
+    this.marks.reset();
+    this.revealedMs = 0;
     this.limbState?.reset();
 
     // Reset Health
@@ -146,7 +154,6 @@ export class Zombie extends GameObject {
       this.renderer.reset?.();
     }
 
-    // Reset burn state
     this.burn.reset();
   }
 
@@ -160,58 +167,10 @@ export class Zombie extends GameObject {
     this.limbState = new LimbState(this.type);
     this.addComponent(this.limbState);
 
-    // Set base speed, reward, and damage based on type
-    switch (this.type) {
-      case GameConfig.ZOMBIE_TYPES.BASIC:
-        this.baseSpeed = 25; // pixels per second
-        this.reward = 5;
-        this.damage = 1; // 1 survivor killed
-        break;
-      case GameConfig.ZOMBIE_TYPES.FAST:
-        this.baseSpeed = 50;
-        this.reward = 8;
-        this.damage = 1; // Fast but weak
-        break;
-      case GameConfig.ZOMBIE_TYPES.TANK:
-        this.baseSpeed = 12.5;
-        this.reward = 25;
-        this.damage = 5; // Massive damage
-        break;
-      case GameConfig.ZOMBIE_TYPES.ARMORED:
-        this.baseSpeed = 20;
-        this.reward = 15;
-        this.damage = 3; // Heavy damage
-        break;
-      case GameConfig.ZOMBIE_TYPES.SWARM:
-        this.baseSpeed = 30;
-        this.reward = 3;
-        this.damage = 1; // Small but numerous
-        break;
-      case GameConfig.ZOMBIE_TYPES.STEALTH:
-        this.baseSpeed = 35;
-        this.reward = 12;
-        this.damage = 2; // Moderate damage
-        break;
-      case GameConfig.ZOMBIE_TYPES.MECHANICAL:
-        this.baseSpeed = 27.5;
-        this.reward = 20;
-        this.damage = 4; // High-tech threat
-        break;
-      case GameConfig.ZOMBIE_TYPES.BOSS:
-        this.baseSpeed = 9;
-        this.reward = 75;
-        this.damage = 10; // Devastating camp damage
-        break;
-      case GameConfig.ZOMBIE_TYPES.NECRO_TANK:
-        this.baseSpeed = 10;
-        this.reward = 200;
-        this.damage = 8; // Heavy camp damage; slightly less than Boss
-        break;
-      default:
-        this.baseSpeed = 25;
-        this.reward = 5;
-        this.damage = 1;
-    }
+    const stats = zombieType(this.type);
+    this.baseSpeed = stats.speed;
+    this.reward = stats.reward;
+    this.damage = stats.campDamage;
 
     // Apply debug speed multiplier, then random variation (±15%)
     if (DebugConstants.ENABLED) {
@@ -223,6 +182,10 @@ export class Zombie extends GameObject {
 
   /** Recompute speed from base, variation, sludge slow, limb penalties, and bonuses. */
   protected recalculateSpeed(): void {
+    if (this.marks.stunned) {
+      this.speed = 0;
+      return;
+    }
     const slowFactor = (this.isSlowed ? 1 - this.currentSlowPercent : 1) * (1 - this.abilitySlow);
     const limbMult = this.limbState ? this.limbState.getSpeedMultiplier(this.getHealthRatio()) : 1;
     this.speed = this.baseSpeed * this.speedVariation * slowFactor * limbMult + this.speedBonus;
@@ -286,6 +249,10 @@ export class Zombie extends GameObject {
     }
 
     this.updateLightCast();
+    if (this.marks.update(deltaTime)) {
+      this.recalculateSpeed();
+    }
+    this.updateCloak(deltaTime);
 
     // Update health bar (threat types by default; debug flag shows it on every type)
     const healthComponent = this.getComponent<HealthComponent>('Health');
@@ -461,13 +428,6 @@ export class Zombie extends GameObject {
     this.transformComponent.setPosition(this.position.x, this.position.y);
   }
 
-  /**
-   * Check if zombie is currently being knocked back
-   */
-  public getIsBeingKnockedBack(): boolean {
-    return this.knockback.active;
-  }
-
   // Show damage indicator when taking damage
   public getHealth(): number {
     return this.healthComponent.getHealth();
@@ -486,6 +446,10 @@ export class Zombie extends GameObject {
     // Track damage source for death animation selection
     if (towerType && damage > 0) {
       this.lastDamageSource = towerType;
+    }
+
+    if (damage > 0) {
+      this.revealedMs = CLOAK.REVEAL_MS;
     }
 
     // Track source position for directional death effects
@@ -531,17 +495,12 @@ export class Zombie extends GameObject {
     return actualDamage;
   }
 
-  // Method to show death effect (for testing)
-  public showDeathEffect(): void {
-    // Trigger death effects
-    this.onDeath();
-  }
-
   // Method called when zombie dies
   private async onDeath(): Promise<void> {
     // Prevent multiple death triggers
     if (this.isDying) return;
     this.isDying = true;
+    this.alpha = 1;
     const life = this.life;
     if (this.healthBar) {
       this.healthBar.visible = false;
@@ -784,6 +743,59 @@ export class Zombie extends GameObject {
     }
   }
 
+  /** Combo marks towers have left on this zombie (see config/combos). */
+  public getMarks(): MarkState {
+    return this.marks;
+  }
+
+  /** Sludge sticks: marks the zombie for Flame and Tesla. */
+  public slime(): void {
+    this.marks.slime();
+    this.revealedMs = CLOAK.REVEAL_MS;
+  }
+
+  public burnOffSlime(): void {
+    this.marks.clearSlime();
+  }
+
+  public crackArmor(): void {
+    this.marks.crack();
+  }
+
+  /** Freeze on the spot. Elites shake it off faster. */
+  public stun(durationMs: number): void {
+    const elite = zombieType(this.type).elite === true;
+    if (this.marks.stun(durationMs * (elite ? COMBOS.ELITE_STUN : 1))) {
+      this.recalculateSpeed();
+    }
+  }
+
+  /** Set alight straight away (a flare-up), without the usual second standing in fire. */
+  public ignite(): void {
+    if (!this.isDying && this.burn.ignite()) {
+      this.renderer?.showBurningEffect?.();
+    }
+  }
+
+  /**
+   * True while a Stalker is hidden: towers further than CLOAK.SPOT_RANGE can't aim at it. Being
+   * hit, slimed or set alight gives it away for a moment.
+   */
+  public isCloaked(): boolean {
+    return (
+      this.type === GameConfig.ZOMBIE_TYPES.STEALTH && this.revealedMs <= 0 && !this.burn.isBurning
+    );
+  }
+
+  private updateCloak(deltaTime: number): void {
+    if (this.type !== GameConfig.ZOMBIE_TYPES.STEALTH) {
+      return;
+    }
+    this.revealedMs = Math.max(0, this.revealedMs - deltaTime);
+    const target = this.isCloaked() ? CLOAK.ALPHA : 1;
+    this.alpha += (target - this.alpha) * Math.min(1, deltaTime / 180);
+  }
+
   /**
    * Update burn state - apply damage and manage burn duration
    */
@@ -797,26 +809,5 @@ export class Zombie extends GameObject {
     if (this.burn.advance(deltaTime)) {
       this.renderer?.stopBurningEffect?.();
     }
-  }
-
-  /**
-   * Check if zombie is currently burning
-   */
-  public getIsBurning(): boolean {
-    return this.burn.isBurning;
-  }
-
-  /**
-   * Get remaining burn duration (for visual effects)
-   */
-  public getBurnDurationRemaining(): number {
-    return this.burn.burnRemainingMs;
-  }
-
-  /**
-   * Get fire exposure progress (0 to 1, where 1 = ignited)
-   */
-  public getFireExposureProgress(): number {
-    return this.burn.exposureProgress;
   }
 }

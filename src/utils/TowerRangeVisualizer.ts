@@ -1,4 +1,5 @@
 import { type Container, Graphics } from 'pixi.js';
+import { UI_COLORS } from '../config/uiTheme';
 
 export class TowerRangeVisualizer {
   private static instance: TowerRangeVisualizer | null = null;
@@ -28,8 +29,8 @@ export class TowerRangeVisualizer {
 
     // Create a circle to represent the range
     this.rangeIndicator = new Graphics();
-    this.rangeIndicator.circle(0, 0, range).fill({ color: 0x00ff00, alpha: 0.2 });
-    this.rangeIndicator.stroke({ width: 2, color: 0x00ff00, alpha: 0.5 });
+    this.rangeIndicator.circle(0, 0, range).fill({ color: UI_COLORS.RANGE, alpha: 0.12 });
+    this.rangeIndicator.stroke({ width: 2, color: UI_COLORS.RANGE, alpha: 0.8 });
 
     this.rangeIndicator.position.set(x, y);
     container.addChild(this.rangeIndicator);

@@ -28,7 +28,7 @@ export interface AbilityDef {
 export const ABILITIES: Readonly<Record<AbilityId, AbilityDef>> = {
   airstrike: {
     id: 'airstrike',
-    label: 'AIR',
+    label: 'AIRSTRIKE',
     name: 'Airstrike',
     hotkey: 'q',
     baseCost: 400,
@@ -39,7 +39,7 @@ export const ABILITIES: Readonly<Record<AbilityId, AbilityDef>> = {
   },
   barricade: {
     id: 'barricade',
-    label: 'WALL',
+    label: 'BARRICADE',
     name: 'Barricade',
     hotkey: 'e',
     baseCost: 250,
@@ -50,7 +50,7 @@ export const ABILITIES: Readonly<Record<AbilityId, AbilityDef>> = {
   },
   repair: {
     id: 'repair',
-    label: 'FIX',
+    label: 'REPAIR',
     name: 'Repair crew',
     hotkey: 'r',
     baseCost: 300,

@@ -15,40 +15,47 @@ export interface Tip {
   maxMs: number;
 }
 
-export const FIRST_GAME_TIPS: readonly Tip[] = [
+const FIRST_GAME_TIPS: readonly Tip[] = [
   {
     id: 'build',
-    title: 'BUILD',
-    text: 'Pick a tower on the right, then click the map to build it.',
+    title: 'BUILD FIRST',
+    text: 'Nothing moves until you say so. Pick a tower on the right, then click beside the road.',
     doneOn: 'towerPlaced',
-    maxMs: 30000,
+    maxMs: 60000,
+  },
+  {
+    id: 'mix',
+    title: 'MIX YOUR TOWERS',
+    text: 'Each copy of a tower costs more than the last. Two kinds that work together beat five of one.',
+    doneOn: 'towerPlaced',
+    maxMs: 14000,
+  },
+  {
+    id: 'wave',
+    title: 'SEND THE WAVE',
+    text: 'Ready? Press SEND WAVE or Space. Later waves pay you extra for going early.',
+    doneOn: 'waveStarted',
+    maxMs: 60000,
   },
   {
     id: 'upgrade',
     title: 'UPGRADE',
-    text: 'Click one of your towers, then UPGRADE to make it hit harder.',
+    text: 'Click one of your towers to upgrade it. Level 3 lets you choose what it becomes.',
     doneOn: 'towerUpgraded',
     maxMs: 25000,
   },
   {
-    id: 'aim',
-    title: 'AIM',
-    text: 'Press T on a selected tower to shoot the closest, first or strongest.',
-    maxMs: 9000,
+    id: 'combo',
+    title: 'COMBOS',
+    text: 'Sludge slimes zombies, and slime burns. Point at a tower in the shop to see what it works with.',
+    maxMs: 12000,
   },
   {
     id: 'callins',
     title: 'CALL-INS',
-    text: 'Q airstrike, E barricade, R repair crew. Spare cash buys them.',
+    text: 'In trouble? Q airstrike, E barricade, R repairs every tower.',
     doneOn: 'abilityUsed',
     maxMs: 12000,
-  },
-  {
-    id: 'wave',
-    title: 'NEXT WAVE',
-    text: 'When a wave is cleared, press NEXT WAVE or Space to send the next.',
-    doneOn: 'waveStarted',
-    maxMs: 30000,
   },
 ];
 

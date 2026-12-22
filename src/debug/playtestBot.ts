@@ -533,6 +533,16 @@ export class PlaytestBot {
     return true;
   }
 
+  /** Buttons that show an icon instead of a word. */
+  private async clickLabel(label: string): Promise<boolean> {
+    const button = this.ctx.app.stage.getChildByLabel(label, true);
+    if (!button || !isShown(button)) {
+      return false;
+    }
+    await this.clickObject(button);
+    return true;
+  }
+
   private async key(key: string, code: string, opts: KeyboardEventInit = {}): Promise<void> {
     window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, ...opts }));
     await sleep(40);
@@ -1154,14 +1164,14 @@ export class PlaytestBot {
       if (this.ctx.ui.uiManager.getCurrentState() === STATES.LEVEL_SELECT) {
         return true;
       }
-      if (s === STATES.VICTORY && (await this.clickButton(/^LEVEL SELECT$/))) {
+      if (s === STATES.VICTORY && (await this.clickButton(/^LEVELS$/))) {
         continue;
       }
-      if (s === STATES.GAME_OVER && (await this.clickButton(/^MAIN MENU$/))) {
+      if (s === STATES.GAME_OVER && (await this.clickButton(/^LEVELS$/))) {
         await sleep(300);
         continue;
       }
-      if (await this.clickButton(/^DEPLOY$/)) {
+      if (await this.clickButton(/^LEVELS$/)) {
         await sleep(300);
         continue;
       }
@@ -1177,16 +1187,11 @@ export class PlaytestBot {
       return false;
     }
     await sleep(300);
-    // Page through until the card shows
-    for (let page = 0; page < 4; page++) {
-      if (await this.clickButton(new RegExp(`^${name.toUpperCase()}$`))) {
-        break;
-      }
-      if (!(await this.clickButton(/^NEXT >$/))) {
-        break;
-      }
-      await sleep(200);
+    if (!(await this.clickButton(new RegExp(`^${name}$`, 'i')))) {
+      this.note(`no card for ${name}`);
     }
+    await sleep(200);
+    await this.clickButton(/^DEPLOY$/);
     const started = await this.waitFor(
       () => this.inPlay() && this.ctx.gameManager.getCurrentLevel()?.id === levelId,
       5000
@@ -1225,13 +1230,13 @@ export class PlaytestBot {
   }
 
   private async exerciseSettings(): Promise<void> {
-    // Settings from the speed bar (OPT), then H to close and reopen, then the CLOSE button
-    if (!(await this.clickButton(/^OPT$/))) {
-      this.note('OPT button not found');
+    // Settings from the gear button, then H to close and reopen, then the CLOSE button
+    if (!(await this.clickLabel('settings-button'))) {
+      this.note('settings button not found');
     }
     const open = await this.waitFor(() => this.ctx.ui.settingsPanel.isOpen(), 1500);
     if (!open) {
-      this.note('OPT did not open settings');
+      this.note('the settings button did not open settings');
     }
     await sleep(300);
     await this.snap('settings and controls');
@@ -1250,13 +1255,13 @@ export class PlaytestBot {
       await this.key('p', 'KeyP');
     }
     // Sound button: off then on again
-    if (await this.clickButton(/^SND$/)) {
+    if (await this.clickLabel('sound-button')) {
       if (!this.ctx.gameManager.getSoundManager().isMuted()) {
-        this.note('SND button did not mute');
+        this.note('sound button did not mute');
       }
-      await this.clickButton(/^OFF$/);
+      await this.clickLabel('sound-button');
     } else {
-      this.note('SND button not found');
+      this.note('sound button not found');
     }
   }
 
@@ -1337,9 +1342,8 @@ export class PlaytestBot {
         }
       }
       if (
-        this.ctx.ui.nextWavePreview.visible &&
         /BOSS/.test(
-          allTexts(this.ctx.ui.nextWavePreview)
+          allTexts(this.ctx.ui.bottomBar)
             .map(t => t.text)
             .join(' ')
         )
@@ -1372,8 +1376,8 @@ export class PlaytestBot {
       }
 
       if (this.state() === STATES.WAVE_COMPLETE) {
-        // Alternate between the NEXT WAVE button and the Space key
-        if (gm.getWave() % 2 === 0 || !(await this.clickButton(/^NEXT WAVE$/))) {
+        // Alternate between the SEND WAVE button and the Space key
+        if (gm.getWave() % 2 === 0 || !(await this.clickButton(/^SEND WAVE$/))) {
           await this.key(' ', 'Space');
         }
         await sleep(200);

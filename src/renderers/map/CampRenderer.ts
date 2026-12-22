@@ -1,6 +1,6 @@
 import type { Graphics } from 'pixi.js';
 import { CAMP_DETAILS, COLORS } from '../../config/visualConstants';
-import type { Waypoint } from '../../managers/PathfindingManager';
+import type { Waypoint } from '../../path/pathGraph';
 import { createSeededRandom } from '../../utils/seededRandom';
 import { CampAnimationRenderer } from './CampAnimationRenderer';
 import { CampPerimeterRenderer } from './CampPerimeterRenderer';
@@ -43,10 +43,6 @@ export class CampRenderer {
     }
     this.campAnimationTime += deltaTime * 0.001;
     this.animation.render(this.campX, this.campY, this.campAnimationTime);
-  }
-
-  public getCampPosition(): { x: number; y: number } {
-    return { x: this.campX, y: this.campY };
   }
 
   private renderStaticCampElements(campX: number, campY: number): void {

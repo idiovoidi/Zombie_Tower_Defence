@@ -1,3 +1,5 @@
+import { zombieType } from '../config/zombieTypes';
+
 type AnnouncementTone = 'normal' | 'elite' | 'clear';
 
 export interface WaveAnnouncement {
@@ -8,49 +10,48 @@ export interface WaveAnnouncement {
 
 export interface WaveGroupCount {
   type: string;
-  /** Final zombie count for the wave (after scaling), not the authored base count. */
   count: number;
 }
 
-const ELITE_LABELS: Readonly<Record<string, string>> = {
-  Boss: 'BOSS',
-  NecroTank: 'NECRO TANK',
-};
-
-/** "NecroTank" -> "NECRO TANK", "Basic" -> "BASIC". */
-export function formatZombieName(type: string): string {
-  return type.replace(/([a-z])([A-Z])/g, '$1 $2').toUpperCase();
+/** Same type listed twice counts once; empty groups are dropped; bosses first, then the biggest. */
+function tally(groups: readonly WaveGroupCount[]): WaveGroupCount[] {
+  const totals = new Map<string, number>();
+  for (const { type, count } of groups) {
+    if (count > 0) {
+      totals.set(type, (totals.get(type) ?? 0) + count);
+    }
+  }
+  return [...totals.entries()]
+    .map(([type, count]) => ({ type, count }))
+    .sort(
+      (a, b) =>
+        Number(zombieType(b.type).elite ?? false) - Number(zombieType(a.type).elite ?? false) ||
+        b.count - a.count
+    );
 }
 
-/**
- * Banner text for the start of a wave. Waves containing a Boss or Necro Tank get an
- * "elite" warning; otherwise the three largest groups are summarised.
- */
-export function announceWaveStart(wave: number, groups: WaveGroupCount[]): WaveAnnouncement {
-  const present = groups.filter(g => g.count > 0);
-
-  const elites = present.filter(g => g.type in ELITE_LABELS).map(g => ELITE_LABELS[g.type]);
-  if (elites.length > 0) {
-    return {
-      title: `WARNING · WAVE ${wave}`,
-      subtitle: `${elites.join(' + ')} INBOUND`,
-      tone: 'elite',
-    };
+function named({ type, count }: WaveGroupCount): string {
+  const { label } = zombieType(type);
+  if (count === 1) {
+    return `1 ${label}`;
   }
+  const plural = label === 'BOSS' ? 'BOSSES' : label === 'ARMORED' ? label : `${label}S`;
+  return `${count} ${plural}`;
+}
 
-  const totals = new Map<string, number>();
-  for (const group of present) {
-    totals.set(group.type, (totals.get(group.type) ?? 0) + group.count);
-  }
-  const top = [...totals.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([type, count]) => `${count} ${formatZombieName(type)}`);
-
+/** Banner for the start of a wave: its name if it has one, and who is in it. */
+export function announceWaveStart(
+  wave: number,
+  groups: WaveGroupCount[],
+  title: string | null = null
+): WaveAnnouncement {
+  const present = tally(groups);
+  const elites = present.filter(g => zombieType(g.type).elite);
+  const top = (elites.length > 0 ? elites : present.slice(0, 3)).map(named);
   return {
-    title: `WAVE ${wave}`,
-    subtitle: top.length > 0 ? top.join(' · ') : 'HOLD THE LINE',
-    tone: 'normal',
+    title: title ?? `WAVE ${wave}`,
+    subtitle: top.length > 0 ? top.join(', ') : 'HOLD THE LINE',
+    tone: elites.length > 0 ? 'elite' : 'normal',
   };
 }
 
@@ -60,8 +61,8 @@ export function announceWaveClear(wave: number, livesLost: number): WaveAnnounce
     title: `WAVE ${wave} CLEARED`,
     subtitle:
       livesLost <= 0
-        ? 'FLAWLESS DEFENSE'
-        : `${livesLost} SURVIVOR${livesLost === 1 ? '' : 'S'} LOST`,
+        ? 'Nobody got through'
+        : `${livesLost} survivor${livesLost === 1 ? '' : 's'} lost`,
     tone: 'clear',
   };
 }
@@ -89,6 +90,7 @@ export function bannerPose(elapsedSec: number, holdSec: number): BannerPose {
 }
 
 interface WavePreviewRow {
+  type: string;
   label: string;
   count: number;
   elite: boolean;
@@ -97,47 +99,34 @@ interface WavePreviewRow {
 export interface WavePreview {
   title: string;
   rows: WavePreviewRow[];
-  /** Set when the wave brings a Boss or Necro Tank. */
-  warning: string | null;
+  /** True when a Boss or Necro Tank is in it. */
+  warning: boolean;
 }
 
 const PREVIEW_MAX_ROWS = 4;
 
-/**
- * Contents of the "next wave" panel: the biggest groups (elites always listed first) and a
- * warning line when a Boss or Necro Tank is coming. Null when there is no next wave.
- */
+/** What the bottom bar shows about the next wave. Null when there is no next wave. */
 export function previewWave(
   wave: number,
   groups: WaveGroupCount[],
-  totalWaves?: number
+  totalWaves?: number,
+  title: string | null = null
 ): WavePreview | null {
   if (totalWaves !== undefined && wave > totalWaves) {
     return null;
   }
-
-  const totals = new Map<string, number>();
-  for (const group of groups) {
-    if (group.count > 0) {
-      totals.set(group.type, (totals.get(group.type) ?? 0) + group.count);
-    }
-  }
-
-  const rows = [...totals.entries()]
-    .map(([type, count]) => ({
-      label: ELITE_LABELS[type] ?? formatZombieName(type),
+  const rows = tally(groups)
+    .slice(0, PREVIEW_MAX_ROWS)
+    .map(({ type, count }) => ({
+      type,
       count,
-      elite: type in ELITE_LABELS,
-    }))
-    .sort((a, b) => Number(b.elite) - Number(a.elite) || b.count - a.count)
-    .slice(0, PREVIEW_MAX_ROWS);
-
-  const elites = rows.filter(row => row.elite).map(row => row.label);
-  const isFinal = totalWaves !== undefined && wave === totalWaves;
-
+      label: zombieType(type).label,
+      elite: zombieType(type).elite ?? false,
+    }));
+  const lead = totalWaves !== undefined && wave === totalWaves ? 'LAST WAVE' : `WAVE ${wave}`;
   return {
-    title: isFinal ? `NEXT · FINAL WAVE ${wave}` : `NEXT · WAVE ${wave}`,
+    title: title ? `${lead}: ${title}` : lead,
     rows,
-    warning: elites.length > 0 ? `${elites.join(' + ')} INCOMING` : null,
+    warning: rows.some(row => row.elite),
   };
 }

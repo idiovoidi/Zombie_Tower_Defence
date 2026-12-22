@@ -48,7 +48,6 @@ function buildLevelData(doc: CustomMapDocument, levelId: string, mapName: string
     difficulty: doc.level.difficulty,
     startingMoney: doc.level.startingMoney,
     startingLives: doc.level.startingLives,
-    resourceModifiers: { wood: 1, metal: 1, energy: 1 },
   };
 }
 

@@ -1,5 +1,4 @@
 import { Graphics } from 'pixi.js';
-import { EffectCleanupManager } from '@/utils/EffectCleanupManager';
 
 /**
  * Shell Casing Effect
@@ -72,24 +71,6 @@ export class ShellCasing extends Graphics {
     }
 
     return true;
-  }
-
-  /**
-   * Add light reflection effect (for when near muzzle flash)
-   */
-  public addReflection(): void {
-    // Add bright highlight
-    const highlight = new Graphics();
-    highlight.circle(0, -1, 1).fill({ color: 0xffffff, alpha: 0.8 });
-    this.addChild(highlight);
-
-    // Remove highlight after brief moment (no need to track - parent will be destroyed)
-    EffectCleanupManager.after(100, () => {
-      if (!this.destroyed && highlight.parent) {
-        this.removeChild(highlight);
-        highlight.destroy();
-      }
-    });
   }
 
   /**

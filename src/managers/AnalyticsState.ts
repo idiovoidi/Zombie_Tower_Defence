@@ -181,18 +181,6 @@ export class AnalyticsState {
     return this.balanceTrackingManager.isEnabled();
   }
 
-  // AI management
-  public setAIEnabled(enabled: boolean): void {
-    this.aiPlayerManager.setEnabled(enabled);
-    if (enabled) {
-      this.statTracker.startTracking(true);
-    }
-  }
-
-  public isAIEnabled(): boolean {
-    return this.aiPlayerManager.isEnabled();
-  }
-
   // Reset for new game
   public reset(aiMode = false): void {
     this.balanceTrackingManager.reset();

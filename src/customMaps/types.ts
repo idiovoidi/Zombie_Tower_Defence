@@ -1,5 +1,5 @@
-import type { Waypoint } from '../managers/PathfindingManager';
 import type { ZombieGroup } from '../managers/WaveManager';
+import type { Waypoint } from '../path/pathGraph';
 
 export const CUSTOM_MAP_SCHEMA_VERSION = 1;
 export const CUSTOM_MAP_DEFAULT_CELL_SIZE = 32;
@@ -30,7 +30,7 @@ export interface CustomPathGraph {
   endId: string;
 }
 
-export type CustomDecorationType = 'tree' | 'pond';
+type CustomDecorationType = 'tree' | 'pond';
 
 export interface CustomDecoration {
   type: CustomDecorationType;

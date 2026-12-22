@@ -39,9 +39,17 @@ export function damageNumberLook(
   return {
     text: `${Math.round(damage)}${killed && big ? '!' : ''}`,
     color: TOWER_COLORS[towerType] ?? 0xffffff,
-    fontSize: big ? 18 : 13,
+    fontSize: big ? 21 : 16,
   };
 }
+
+/** Combo call-outs. Breach goes off on nearly every bullet at cracked armor, so it is rationed. */
+const COMBO_LOOKS: Record<string, DamageNumberLook & { gapMs: number }> = {
+  flare: { text: 'FLARE-UP!', color: 0xff9a3d, fontSize: 19, gapMs: 260 },
+  shock: { text: 'SHOCK!', color: 0x9fe4ff, fontSize: 19, gapMs: 200 },
+  headshot: { text: 'HEADSHOT!', color: 0xfff1c4, fontSize: 19, gapMs: 0 },
+  breach: { text: 'BREACH', color: 0xe8d28a, fontSize: 16, gapMs: 900 },
+};
 
 interface Live {
   label: Text;
@@ -58,6 +66,8 @@ export class DamageNumbers {
   private readonly container = new Container();
   private live: Live[] = [];
   private free: Text[] = [];
+  private clock = 0;
+  private readonly comboShownAt = new Map<string, number>();
 
   constructor(private readonly parent: Container) {
     this.container.eventMode = 'none';
@@ -66,9 +76,25 @@ export class DamageNumbers {
 
   public spawn(x: number, y: number, damage: number, towerType: string, killed: boolean): void {
     const look = damageNumberLook(damage, towerType, killed);
-    if (!look) {
+    if (look) {
+      this.show(x + (Math.random() - 0.5) * 12, y - 18, look);
+    }
+  }
+
+  /** "FLARE-UP!" and friends, above where the damage number starts. */
+  public spawnCombo(x: number, y: number, kind: string): void {
+    const look = COMBO_LOOKS[kind];
+    if (
+      !look ||
+      this.clock - (this.comboShownAt.get(kind) ?? Number.NEGATIVE_INFINITY) < look.gapMs
+    ) {
       return;
     }
+    this.comboShownAt.set(kind, this.clock);
+    this.show(x, y - 38, look);
+  }
+
+  private show(x: number, y: number, look: DamageNumberLook): void {
     if (this.live.length >= MAX_NUMBERS) {
       const oldest = this.live.shift();
       if (oldest) {
@@ -86,12 +112,12 @@ export class DamageNumbers {
     label.style.fontSize = look.fontSize;
     label.alpha = 1;
     label.visible = true;
-    const jitter = (Math.random() - 0.5) * 12;
-    this.live.push({ label, age: 0, x: x + jitter, y: y - 18 });
+    this.live.push({ label, age: 0, x, y });
     this.place(this.live[this.live.length - 1]);
   }
 
   public update(deltaTime: number): void {
+    this.clock += deltaTime;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const n = this.live[i];
       n.age += deltaTime;
@@ -102,10 +128,6 @@ export class DamageNumbers {
       }
       this.place(n);
     }
-  }
-
-  public getActiveCount(): number {
-    return this.live.length;
   }
 
   public clear(): void {
@@ -138,8 +160,9 @@ export class DamageNumbers {
     const label = new Text({
       text: '',
       style: {
-        fontFamily: UI_FONTS.HEADER,
-        fontSize: 13,
+        fontFamily: UI_FONTS.BODY,
+        fontWeight: '700',
+        fontSize: 16,
         fill: 0xffffff,
         stroke: { color: 0x000000, width: 3 },
       },

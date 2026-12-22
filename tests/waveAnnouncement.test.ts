@@ -3,16 +3,8 @@ import {
   announceWaveClear,
   announceWaveStart,
   bannerPose,
-  formatZombieName,
   previewWave,
 } from '../src/ui/waveAnnouncement';
-
-describe('formatZombieName', () => {
-  test('uppercases and splits camel case', () => {
-    expect(formatZombieName('Basic')).toBe('BASIC');
-    expect(formatZombieName('NecroTank')).toBe('NECRO TANK');
-  });
-});
 
 describe('announceWaveStart', () => {
   test('summarises the three largest groups, biggest first', () => {
@@ -22,7 +14,11 @@ describe('announceWaveStart', () => {
       { type: 'Tank', count: 3 },
       { type: 'Armored', count: 1 },
     ]);
-    expect(a).toEqual({ title: 'WAVE 5', subtitle: '22 BASIC · 10 FAST · 3 TANK', tone: 'normal' });
+    expect(a).toEqual({
+      title: 'WAVE 5',
+      subtitle: '22 WALKERS, 10 RUNNERS, 3 TANKS',
+      tone: 'normal',
+    });
   });
 
   test('ignores empty groups and merges duplicate types', () => {
@@ -31,7 +27,7 @@ describe('announceWaveStart', () => {
       { type: 'Basic', count: 3 },
       { type: 'Fast', count: 0 },
     ]);
-    expect(a.subtitle).toBe('7 BASIC');
+    expect(a.subtitle).toBe('7 WALKERS');
   });
 
   test('boss waves raise an elite warning', () => {
@@ -39,7 +35,7 @@ describe('announceWaveStart', () => {
       { type: 'Basic', count: 99 },
       { type: 'Boss', count: 1 },
     ]);
-    expect(a).toEqual({ title: 'WARNING · WAVE 16', subtitle: 'BOSS INBOUND', tone: 'elite' });
+    expect(a).toEqual({ title: 'WAVE 16', subtitle: '1 BOSS', tone: 'elite' });
   });
 
   test('boss and necro tank together are both named', () => {
@@ -47,7 +43,7 @@ describe('announceWaveStart', () => {
       { type: 'Boss', count: 2 },
       { type: 'NecroTank', count: 1 },
     ]);
-    expect(a.subtitle).toBe('BOSS + NECRO TANK INBOUND');
+    expect(a.subtitle).toBe('2 BOSSES, 1 NECRO TANK');
   });
 
   test('an elite with a zero count does not trigger the warning', () => {
@@ -56,6 +52,12 @@ describe('announceWaveStart', () => {
       { type: 'Boss', count: 0 },
     ]);
     expect(a.tone).toBe('normal');
+  });
+
+  test('a named wave leads with its name', () => {
+    expect(announceWaveStart(6, [{ type: 'Tank', count: 1 }], 'IRON COLUMN').title).toBe(
+      'IRON COLUMN'
+    );
   });
 
   test('empty wave falls back to a neutral line', () => {
@@ -67,11 +69,11 @@ describe('announceWaveClear', () => {
   test('flawless vs losses, with correct pluralisation', () => {
     expect(announceWaveClear(4, 0)).toEqual({
       title: 'WAVE 4 CLEARED',
-      subtitle: 'FLAWLESS DEFENSE',
+      subtitle: 'Nobody got through',
       tone: 'clear',
     });
-    expect(announceWaveClear(4, 1).subtitle).toBe('1 SURVIVOR LOST');
-    expect(announceWaveClear(4, 7).subtitle).toBe('7 SURVIVORS LOST');
+    expect(announceWaveClear(4, 1).subtitle).toBe('1 survivor lost');
+    expect(announceWaveClear(4, 7).subtitle).toBe('7 survivors lost');
   });
 });
 
@@ -107,12 +109,12 @@ describe('previewWave', () => {
       { type: 'Basic', count: 5 },
       { type: 'Tank', count: 0 },
     ]);
-    expect(preview?.title).toBe('NEXT · WAVE 4');
+    expect(preview?.title).toBe('WAVE 4');
     expect(preview?.rows).toEqual([
-      { label: 'BASIC', count: 11, elite: false },
-      { label: 'FAST', count: 9, elite: false },
+      { type: 'Basic', label: 'WALKER', count: 11, elite: false },
+      { type: 'Fast', label: 'RUNNER', count: 9, elite: false },
     ]);
-    expect(preview?.warning).toBeNull();
+    expect(preview?.warning).toBe(false);
   });
 
   test('puts bosses first and warns about them', () => {
@@ -127,10 +129,16 @@ describe('previewWave', () => {
       ],
       10
     );
-    expect(preview?.title).toBe('NEXT · FINAL WAVE 10');
-    expect(preview?.rows[0]).toEqual({ label: 'BOSS', count: 1, elite: true });
+    expect(preview?.title).toBe('LAST WAVE');
+    expect(preview?.rows[0]).toEqual({ type: 'Boss', label: 'BOSS', count: 1, elite: true });
     expect(preview?.rows).toHaveLength(4);
-    expect(preview?.warning).toBe('BOSS INCOMING');
+    expect(preview?.warning).toBe(true);
+  });
+
+  test('names set-piece waves', () => {
+    expect(previewWave(6, [{ type: 'Tank', count: 1 }], 10, 'IRON COLUMN')?.title).toBe(
+      'WAVE 6: IRON COLUMN'
+    );
   });
 
   test('has nothing to show after the last wave', () => {

@@ -1,4 +1,3 @@
-import { DevConfig } from '../config/devConfig';
 import type { GameManager } from '../managers/GameManager';
 import type { TimeControlManager } from '../managers/TimeControlManager';
 import { DebugUtils } from '../utils/DebugUtils';
@@ -38,22 +37,6 @@ export async function registerDebugConsoleAPIs(
   DebugUtils.info('  balanceTracking.isEnabled() - Check if tracking is enabled');
   DebugUtils.info('  balanceTracking.getReport() - Get current balance report');
   DebugUtils.info('  balanceTracking.reset() - Reset tracking data');
-
-  if (DevConfig.DEBUG.ENABLED) {
-    window.waveBalance = async () => {
-      const { WaveBalancing, printWaveBalance } = await import('../config/waveBalancing');
-      window.WaveBalancing = WaveBalancing;
-      window.printWaveBalance = printWaveBalance;
-      DebugUtils.debug('Wave balancing tools loaded!');
-      DebugUtils.debug('Usage:');
-      DebugUtils.debug('  printWaveBalance(1, 10) - Print balance report for waves 1-10');
-      DebugUtils.debug(
-        '  WaveBalancing.updateConfig({ difficultyMultiplier: 1.5 }) - Adjust difficulty'
-      );
-      DebugUtils.debug('  WaveBalancing.calculateZombieHealth(5) - Get zombie health for wave 5');
-    };
-    DebugUtils.debug('💡 Type waveBalance() in console to load wave balancing tools');
-  }
 
   window.performanceTest = async () => {
     const { runBalancePerformanceTests, runFrameRateTest } = await import(

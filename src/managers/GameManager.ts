@@ -1,6 +1,6 @@
 import { type Application, Container, Graphics } from 'pixi.js';
+import { earlyCallBonus, waveClearBonus } from '../config/balanceConstants';
 import { DebugConstants } from '../config/debugConstants';
-import { DevConfig } from '../config/devConfig';
 import { GameConfig } from '../config/gameConfig';
 import { CAMERA, UI_DIMENSIONS } from '../config/visualConstants';
 import { configureTowerRuntime } from '../core/towerRuntime';
@@ -31,10 +31,9 @@ import { AbilityManager } from './AbilityManager';
 import { AnalyticsState } from './AnalyticsState';
 import { SoundManager } from './audio/SoundManager';
 import { starsForWin } from './CampaignProgress';
-import { CAMP_UPGRADE_EFFECTS, CampUpgradeManager } from './CampUpgradeManager';
+import { CampUpgradeManager } from './CampUpgradeManager';
 import { EconomyState } from './EconomyState';
 import { trackFrameTelemetry } from './FrameTelemetry';
-import type { InputManager } from './InputManager';
 import { LevelManager } from './LevelManager';
 import { LevelState } from './LevelState';
 import { exportManualGameLog } from './ManualGameLogExporter';
@@ -98,6 +97,9 @@ export class GameManager {
   private gameContainer: Container;
   private camera: Camera;
   private waveStartLives = 0;
+  private awaitingFirstWave = false;
+  /** Game time since the last wave was cleared. */
+  private breakMs = 0;
   /** Lives at the start of the current run (levels differ; used for logs and survival rate). */
   private startingLives = 0;
 
@@ -115,16 +117,6 @@ export class GameManager {
 
     this.towerManager = deps.towerManager ?? new TowerManager();
     TowerManager.setInstance(this.towerManager);
-
-    // Camp upgrades last for the whole session and apply as soon as they're bought
-    this.campUpgradeManager = new CampUpgradeManager();
-    this.campUpgradeManager.onPurchase(upgradeId => {
-      if (upgradeId === 'defense') {
-        this.addLives(CAMP_UPGRADE_EFFECTS.LIVES_PER_DEFENSE_LEVEL);
-      } else if (upgradeId === 'training') {
-        this.towerManager.setCostMultiplier(this.campUpgradeManager.getTowerCostMultiplier());
-      }
-    });
 
     this.rangeVisualizer = deps.rangeVisualizer ?? new TowerRangeVisualizer();
     TowerRangeVisualizer.setInstance(this.rangeVisualizer);
@@ -180,6 +172,12 @@ export class GameManager {
 
     this.mapManager = new MapManager();
     this.levelManager = new LevelManager(this.mapManager);
+    // Permanent upgrades bought with the stars LevelManager keeps count of
+    this.campUpgradeManager = new CampUpgradeManager(() => this.levelManager.getTotalStars());
+    const applyWorkshop = (): void =>
+      this.towerManager.setCostMultiplier(this.campUpgradeManager.getTowerCostMultiplier());
+    this.campUpgradeManager.onChange(applyWorkshop);
+    applyWorkshop();
 
     this.waveManager = new WaveManager();
     this.zombieManager = new ZombieManager(this.gameContainer, this.waveManager, this.mapManager);
@@ -190,6 +188,7 @@ export class GameManager {
       this.mapManager,
       this.effectManager.getContainer()
     );
+    this.towerManager.setOwnedCounter(type => this.towerPlacementManager.countPlaced(type));
     this.towerCombatManager = new TowerCombatManager(1024, 768, this.eventBus);
     this.sludgePoolManager = new SludgePoolManager();
     this.towerSiegeManager = new TowerSiegeManager(this.eventBus);
@@ -216,6 +215,8 @@ export class GameManager {
       towers: () => this.towerPlacementManager.getPlacedTowers(),
       toughness: () => 1 + ZombieStats.getWaveHealthGrowth() * Math.max(0, this.getWave() - 1),
       visuals: this.abilityVisuals,
+      costMultiplier: () => this.campUpgradeManager.getCallInCostMultiplier(),
+      cooldownMultiplier: () => this.campUpgradeManager.getCallInCooldownMultiplier(),
       onUsed: (id, cost) => this.eventBus.emit(GameEvents.ABILITY_USED, { id, cost }),
     });
   }
@@ -261,8 +262,8 @@ export class GameManager {
 
   private setupEventListeners(): void {
     this.eventBus.on(GameEvents.DAMAGE_DEALT, data => {
-      if (data.killed && data.overkill > 100) {
-        const intensity = Math.min(8, data.overkill / 50);
+      if (data.killed && data.overkill > 600) {
+        const intensity = Math.min(5, data.overkill / 300);
         VisualEffects.triggerScreenShake(this.gameContainer, intensity, 150);
       }
     });
@@ -277,7 +278,7 @@ export class GameManager {
 
   private setupTowerPlacementCallbacks(): void {
     this.towerPlacementManager.setTowerPlacedCallback((tower: Tower) => {
-      const cost = this.towerManager.getTowerCost(tower.getType());
+      const cost = tower.getPricePaid();
       if (this.spendMoney(cost)) {
         tower.setTargetMode(preferredTargetMode());
         tower.playPop('place');
@@ -293,26 +294,10 @@ export class GameManager {
     // Initialization complete - GameManager ready
   }
 
-  public startGame(): void {
-    this.currentState = GameConfig.GAME_STATES.PLAYING;
-    this.zombieManager.startWave();
-
-    // Mark arrays as dirty to ensure initial population
-    if (this.towerPlacementManager.getPlacedTowers().length > 0) {
-      this.towerCombatManager.setTowers(this.towerPlacementManager.getPlacedTowers());
-    }
-    if (this.zombieManager.getZombies().length > 0) {
-      const zombies = this.zombieManager.getZombies();
-      this.towerCombatManager.setZombies(zombies);
-      this.effectManager.setZombies(zombies); // For fire pool damage
-    }
-
-    PerformanceMonitor.recordWaveMemory(this.getWave());
-  }
-
   /** Shared start-of-run reset: clears state, restarts analytics and the wave counter. */
   private resetRunState(): void {
     this.waveManager.setBaseDifficulty(1);
+    this.waveManager.setLevel(null);
     ZombieStats.setWaveHealthGrowth(WaveManager.healthGrowthPerWave('Normal'));
     // Every run starts in the morning, whatever time the last one ended
     lightingManager.restartDay();
@@ -329,24 +314,33 @@ export class GameManager {
     this.abilityVisuals.clear();
   }
 
-  /** Shared end-of-setup: enter PLAYING, start tracking, seed towers, kick off wave 1. */
+  /** Shared end-of-setup: start tracking and open the build phase before wave 1. */
   private launchRun(): void {
-    this.currentState = GameConfig.GAME_STATES.PLAYING;
-
     const aiEnabled = this.analyticsState.getAIPlayerManager().isEnabled();
     this.analyticsState.getStatTracker().startTracking(aiEnabled);
 
-    this.spawnStarterTower();
-
-    if (DevConfig.TESTING?.SPAWN_TEST_TOWERS) {
-      this.spawnTestTowers();
-    }
-
     this.startingLives = this.lives;
     this.waveStartLives = this.lives;
-    // Own startWave; WAVE_START is notification-only for analytics
-    this.zombieManager.startWave();
-    this.eventBus.emit(GameEvents.WAVE_START, { wave: this.getWave() });
+    // Nothing walks until the player says so: build first, then send wave 1
+    this.awaitingFirstWave = true;
+    this.breakMs = 0;
+    this.currentState = GameConfig.GAME_STATES.WAVE_COMPLETE;
+    this.eventBus.emit(GameEvents.RUN_START, {
+      levelId: this.levelManager.getCurrentLevel()?.id ?? '',
+    });
+  }
+
+  /** The wave the next "send" starts. */
+  public getUpcomingWave(): number {
+    return this.awaitingFirstWave ? this.getWave() : this.getWave() + 1;
+  }
+
+  /** Cash for sending the next wave right now (0 outside a break). */
+  public getEarlyBonus(): number {
+    const inBreak = this.currentState === GameConfig.GAME_STATES.WAVE_COMPLETE;
+    return inBreak && !this.awaitingFirstWave
+      ? earlyCallBonus(this.getUpcomingWave(), this.breakMs)
+      : 0;
   }
 
   /**
@@ -377,12 +371,15 @@ export class GameManager {
 
     this.resetRunState();
     this.waveManager.setBaseDifficulty(WaveManager.DIFFICULTY_SCALE[level.difficulty] ?? 1);
+    this.waveManager.setLevel(level.id);
     ZombieStats.setWaveHealthGrowth(
       WaveManager.healthGrowthPerWave(level.difficulty, level.totalWaves)
     );
 
     if (!DebugConstants.ENABLED) {
-      this.economyState.reset(level.startingMoney);
+      this.economyState.reset(
+        level.startingMoney + this.campUpgradeManager.getStartingMoneyBonus()
+      );
       this.lives = level.startingLives + this.campUpgradeManager.getStartingLivesBonus();
     }
     this.visualMapRenderer?.renderMap(level.map);
@@ -461,50 +458,6 @@ export class GameManager {
     this.levelState.cleanupWave();
   }
 
-  private spawnStarterTower(): void {
-    const starterTower = { x: 280, y: 440, type: GameConfig.TOWER_TYPES.MACHINE_GUN };
-    this.towerPlacementManager.startPlacement(starterTower.type);
-    const tower = this.towerPlacementManager.placeTower(starterTower.x, starterTower.y);
-    if (tower) {
-      // Starter tower placed successfully
-    } else {
-      // Failed to place starter tower - position may be invalid
-    }
-
-    const _placedTowers = this.towerPlacementManager.getPlacedTowers();
-  }
-
-  private spawnTestTowers(): void {
-    const testTowers = [
-      { x: 300, y: 300, type: GameConfig.TOWER_TYPES.SNIPER },
-      { x: 500, y: 300, type: GameConfig.TOWER_TYPES.SHOTGUN },
-    ];
-
-    testTowers.forEach((config, _index) => {
-      this.towerPlacementManager.startPlacement(config.type);
-      const tower = this.towerPlacementManager.placeTower(config.x, config.y);
-      if (tower) {
-        // Test tower placed successfully
-      } else {
-        // Failed to place test tower
-      }
-    });
-  }
-
-  public pauseGame(): void {
-    if (this.currentState === GameConfig.GAME_STATES.PLAYING) {
-      this.currentState = GameConfig.GAME_STATES.PAUSED;
-      this.eventBus.emit(GameEvents.GAME_PAUSE);
-    }
-  }
-
-  public resumeGame(): void {
-    if (this.currentState === GameConfig.GAME_STATES.PAUSED) {
-      this.currentState = GameConfig.GAME_STATES.PLAYING;
-      this.eventBus.emit(GameEvents.GAME_RESUME);
-    }
-  }
-
   public gameOver(): void {
     if (this.currentState === GameConfig.GAME_STATES.GAME_OVER) {
       return;
@@ -570,6 +523,7 @@ export class GameManager {
     const stars = starsForWin(this.lives, this.startingLives);
     let unlockedLevelIds: string[] = [];
     let newBestStars = false;
+    const starsBefore = level ? this.levelManager.getStars(level.id) : stars;
     if (level) {
       unlockedLevelIds = this.levelManager.markCompleted(level.id);
       this.levelManager.recordBestWave(level.id, wave);
@@ -584,6 +538,7 @@ export class GameManager {
       unlockedLevelIds,
       stars,
       newBestStars,
+      starsGained: Math.max(0, stars - starsBefore),
     });
 
     if (this.analyticsState.isBalanceTrackingEnabled()) {
@@ -636,10 +591,6 @@ export class GameManager {
 
   public addScore(points: number): void {
     this.score += points;
-  }
-
-  public getScore(): number {
-    return this.score;
   }
 
   public getMoney(): number {
@@ -718,12 +669,12 @@ export class GameManager {
     return this.camera;
   }
 
-  public setInputManager(inputManager: InputManager): void {
+  /** The map is drawn once there is a stage to draw it on. */
+  public createMapRenderer(): void {
     if (!this.visualMapRenderer) {
       this.visualMapRenderer = new VisualMapRenderer(
         this.app,
         this.mapManager,
-        inputManager,
         this.worldContainer
       );
     }
@@ -792,10 +743,6 @@ export class GameManager {
     return this.eventBus;
   }
 
-  public getLevelState(): LevelState {
-    return this.levelState;
-  }
-
   public getEconomyState(): EconomyState {
     return this.economyState;
   }
@@ -819,13 +766,13 @@ export class GameManager {
     return this.economyState.sellTower(tower);
   }
 
-  public getAnalyticsState(): AnalyticsState {
-    return this.analyticsState;
-  }
-
   public update(deltaTime: number): void {
     PerformanceMonitor.startFrame();
     OptimizationValidator.trackFrame();
+
+    if (this.currentState === GameConfig.GAME_STATES.WAVE_COMPLETE) {
+      this.breakMs += deltaTime;
+    }
 
     // Update visual map renderer
     PerformanceMonitor.startMeasure('visualMapRenderer');
@@ -864,7 +811,7 @@ export class GameManager {
 
     // Update sludge pool manager
     PerformanceMonitor.startMeasure('sludgePoolManager');
-    this.sludgePoolManager.update(this.towerCombatManager);
+    this.sludgePoolManager.update(this.towerCombatManager, deltaTime);
     PerformanceMonitor.endMeasure('sludgePoolManager');
 
     if (isPlaying) {
@@ -931,16 +878,13 @@ export class GameManager {
     const wave = this.getWave();
 
     // Calculate wave stats for event
-    const zombieGroups = this.waveManager.getCurrentWaveZombies();
-    let totalZombiesSpawned = 0;
-    for (const group of zombieGroups) {
-      const adjustedCount = this.waveManager.calculateZombieCount(group.count, wave, group.type);
-      totalZombiesSpawned += adjustedCount;
-    }
+    const totalZombiesSpawned = this.waveManager
+      .getWaveCounts(wave)
+      .reduce((sum, group) => sum + group.count, 0);
     const livesLostThisWave = this.waveStartLives - this.lives;
 
-    const bonus = 50 + wave * 10;
-    this.addMoney(bonus);
+    this.breakMs = 0;
+    this.addMoney(waveClearBonus(wave));
 
     // Emit wave complete event - AnalyticsState listens and handles tracking
     this.eventBus.emit(GameEvents.WAVE_COMPLETE, {
@@ -968,7 +912,15 @@ export class GameManager {
       return;
     }
 
-    this.waveManager.nextWave();
+    if (this.awaitingFirstWave) {
+      this.awaitingFirstWave = false;
+    } else {
+      const bonus = this.getEarlyBonus();
+      if (bonus > 0) {
+        this.addMoney(bonus);
+      }
+      this.waveManager.nextWave();
+    }
     ResourceCleanupManager.cleanupWaveResources({
       projectileManager: this.projectileManager,
       effectManager: this.effectManager,

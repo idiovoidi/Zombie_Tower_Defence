@@ -60,3 +60,39 @@ export function upgradeTier(upgradeLevel: number): number {
 export function scaleStat(base: number, perTier: number, upgradeLevel: number): number {
   return base * (1 + upgradeTier(upgradeLevel) * perTier);
 }
+
+/** Sludge pool at a display level: size, how much it slows and how long it lasts. */
+export function sludgePoolStats(upgradeLevel: number): {
+  radius: number;
+  slow: number;
+  durationMs: number;
+} {
+  const tier = upgradeTier(upgradeLevel);
+  return { radius: 42 + tier * 5, slow: 0.25 + tier * 0.075, durationMs: 5000 + tier * 900 };
+}
+
+/** Each copy of a tower you already have makes the next one of that type this much dearer. */
+const COPY_PRICE_GROWTH = 0.12;
+
+/** Price of the next tower of a type when `owned` of them already stand (rounded to $5). */
+export function priceForCopy(baseCost: number, owned: number): number {
+  return Math.round((baseCost * (1 + COPY_PRICE_GROWTH) ** Math.max(0, owned)) / 5) * 5;
+}
+
+/** Cash for clearing a wave. */
+export function waveClearBonus(wave: number): number {
+  return 60 + wave * 12;
+}
+
+const EARLY_CALL = {
+  /** The bonus for calling the next wave runs down to nothing over this long. */
+  WINDOW_MS: 20_000,
+  BASE: 20,
+  PER_WAVE: 6,
+} as const;
+
+/** Bonus for sending the next wave now, `waitedMs` into the break. */
+export function earlyCallBonus(nextWave: number, waitedMs: number): number {
+  const left = Math.max(0, 1 - waitedMs / EARLY_CALL.WINDOW_MS);
+  return Math.round(((EARLY_CALL.BASE + EARLY_CALL.PER_WAVE * nextWave) * left) / 5) * 5;
+}

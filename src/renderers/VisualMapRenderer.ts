@@ -1,7 +1,7 @@
 import { type Application, Container, Graphics } from 'pixi.js';
 import { GRAVEYARD, LAYER_INDICES } from '../config/visualConstants';
-import type { InputManager } from '../managers/InputManager';
 import type { MapData, MapManager } from '../managers/MapManager';
+import { ensurePathGraph, graveyardShiftY } from '../path/pathGraph';
 import { FogRenderer } from './effects/FogRenderer';
 import { CampRenderer } from './map/CampRenderer';
 import { DecalRenderer } from './map/DecalRenderer';
@@ -12,11 +12,11 @@ import { TerrainRenderer } from './map/TerrainRenderer';
 
 export class VisualMapRenderer {
   private mapManager: MapManager;
-  private inputManager: InputManager;
   private worldContainer: Container;
   private mapRoot: Container;
   private mapMask: Graphics;
   private mapContainer: Graphics;
+  private graveyardLayer: Graphics;
   private pathGraphics: Graphics;
   private fogContainer: Graphics;
   private campAnimationContainer: Graphics;
@@ -32,20 +32,16 @@ export class VisualMapRenderer {
   private fogRenderer: FogRenderer;
   private onMapRendered: ((mapData: MapData | null) => void) | null = null;
 
-  constructor(
-    _app: Application,
-    mapManager: MapManager,
-    inputManager: InputManager,
-    worldContainer: Container
-  ) {
+  constructor(_app: Application, mapManager: MapManager, worldContainer: Container) {
     this.mapManager = mapManager;
-    this.inputManager = inputManager;
     this.worldContainer = worldContainer;
 
     this.mapRoot = new Container();
     this.mapContainer = new Graphics();
     this.mapMask = new Graphics();
+    this.graveyardLayer = new Graphics();
     this.mapRoot.addChild(this.mapContainer);
+    this.mapRoot.addChild(this.graveyardLayer);
     this.mapRoot.addChild(this.mapMask);
     this.mapRoot.mask = this.mapMask;
 
@@ -57,7 +53,7 @@ export class VisualMapRenderer {
     // Initialize sub-renderers
     this.terrainRenderer = new TerrainRenderer(this.mapContainer);
     this.pathRenderer = new PathRenderer(this.mapContainer);
-    this.graveyardRenderer = new GraveyardRenderer(this.mapContainer);
+    this.graveyardRenderer = new GraveyardRenderer(this.graveyardLayer);
     this.campRenderer = new CampRenderer(this.pathGraphics, this.campAnimationContainer);
     this.structureRenderer = new StructureRenderer(this.mapContainer);
     this.decalRenderer = new DecalRenderer(this.decalContainer);
@@ -77,16 +73,11 @@ export class VisualMapRenderer {
     this.worldContainer.addChild(this.decalContainer);
     this.worldContainer.addChild(this.campAnimationContainer);
     this.worldContainer.addChild(this.fogContainer);
-
-    this.inputManager.setWorldParent(this.worldContainer);
-  }
-
-  public setCampClickCallback(callback: () => void): void {
-    this.inputManager.setCampClickCallback(callback);
   }
 
   public renderMap(_mapName: string): void {
     this.mapContainer.clear();
+    this.graveyardLayer.clear();
     this.pathGraphics.clear();
     this.mapMask.clear();
 
@@ -104,6 +95,7 @@ export class VisualMapRenderer {
     }
 
     this.terrainRenderer.render(mapData);
+    this.structureRenderer.renderBackdrop(mapData);
     this.pathRenderer.render(mapData);
     this.renderForegroundElements(mapData);
 
@@ -111,6 +103,10 @@ export class VisualMapRenderer {
   }
 
   private renderForegroundElements(mapData: MapData): void {
+    // The graveyard stands wherever this map's road starts
+    const shiftY = graveyardShiftY(ensurePathGraph(mapData));
+    this.graveyardLayer.y = shiftY;
+    this.fogContainer.y = shiftY;
     this.graveyardRenderer.render();
     this.structureRenderer.render(mapData);
     this.decalRenderer.initialize(mapData);
@@ -122,18 +118,15 @@ export class VisualMapRenderer {
       ? { x: graphEnd.x, y: graphEnd.y }
       : mapData.waypoints[mapData.waypoints.length - 1];
     this.campRenderer.render(endpoint);
-
-    const campPos = this.campRenderer.getCampPosition();
-    this.inputManager.createCampClickArea(campPos.x, campPos.y);
   }
 
   public clear(): void {
     this.mapContainer.clear();
+    this.graveyardLayer.clear();
     this.pathGraphics.clear();
     this.mapMask.clear();
     this.decalRenderer.clear();
     this.fogRenderer.clear();
-    this.inputManager.clearCampClickArea();
   }
 
   public updateFog(deltaTime: number): void {

@@ -1,159 +1,98 @@
-import { type Container, type Graphics, Rectangle, Text } from 'pixi.js';
+import { type Graphics, Rectangle, type Text } from 'pixi.js';
+import { TOWER_COMBO_TEXT } from '../config/combos';
 import { GameConfig } from '../config/gameConfig';
-import { applySpecialty, getSpecialties } from '../config/towerSpecialties';
-import { UI_COLORS, UI_FONTS, UI_LAYOUT } from '../config/uiTheme';
+import { towerInfo } from '../config/towerInfo';
+import { applySpecialty, getSpecialties, type TowerSpecialty } from '../config/towerSpecialties';
+import { UI_COLORS, UI_LAYOUT } from '../config/uiTheme';
 import { UI_DIMENSIONS } from '../config/visualConstants';
 import type { EconomyState } from '../managers/EconomyState';
 import { TowerManager } from '../managers/TowerManager';
 import { type Tower, targetModeLabel } from '../objects/Tower';
-import { MetalUI } from './theme/MetalUI';
-import { buildStandardPreview, previewStat } from './towerUpgradePreview';
+import { towerPortrait } from '../renderers/towers/TowerRenderer';
+import { type MetalButton, MetalUI } from './theme/MetalUI';
+import { pathLine, towerStatRows } from './towerStatRows';
 import { UIComponent } from './UIComponent';
 
+const WIDTH = UI_LAYOUT.TOWER_INFO_WIDTH;
+const HEIGHT = UI_LAYOUT.TOWER_INFO_HEIGHT;
+const PAD = 14;
+const INNER = WIDTH - PAD * 2;
+const STATS_Y = 78;
+const STAT_H = 22;
+const GAP = 6;
+const HALF = (INNER - GAP) / 2;
+
+/** The selected tower: what it does, what the next level adds, and what you can do with it. */
 export class TowerInfoPanel extends UIComponent {
   private selectedTower: Tower | null = null;
-  private towerManager: TowerManager;
   private economyState: EconomyState | null = null;
-  private upgradeButton!: Container & { labelText: Text; frame: Graphics };
-  private sellButton!: Container & { labelText: Text; frame: Graphics };
-  /** Shown instead of the full-width SELL while the tower is damaged: REPAIR + a half SELL. */
-  private repairButton!: Container & { labelText: Text; frame: Graphics };
-  private halfSellButton!: Container & { labelText: Text; frame: Graphics };
-  private onRepairCallback: (() => void) | null = null;
-  private targetButton!: Container & { labelText: Text; frame: Graphics };
-  /** Two half-width buttons that replace UPGRADE when the next upgrade picks a path. */
-  private pathButtons: Array<Container & { labelText: Text; frame: Graphics }> = [];
+  private portrait: Graphics | null = null;
+  private portraitKey = '';
+  private readonly nameText = MetalUI.createText('', 22, UI_COLORS.TEXT, '700');
+  private readonly levelText = MetalUI.createText('', 16, UI_COLORS.TEXT_DIM);
+  private readonly statTexts: Array<{ label: Text; value: Text; next: Text }> = [];
+  private readonly noteText = MetalUI.createText('', 15, UI_COLORS.TEXT_DIM, '600', INNER);
+  private readonly aimButton: MetalButton;
+  private readonly upgradeButton: MetalButton;
+  /** Replace UPGRADE when the next level picks a path. */
+  private readonly pathButtons: MetalButton[] = [];
+  private readonly sellButton: MetalButton;
+  /** While the tower is hurt, REPAIR and a half-width SELL replace SELL. */
+  private readonly repairButton: MetalButton;
+  private readonly halfSellButton: MetalButton;
   private hoveredPath: 0 | 1 | null = null;
-  private pathText!: Text;
-  private infoText!: Text;
-  private statsText!: Text;
-  private previewText!: Text;
   private onUpgradeCallback: ((specialtyId?: string) => void) | null = null;
   private onSellCallback: (() => void) | null = null;
+  private onRepairCallback: (() => void) | null = null;
 
-  constructor(towerManager: TowerManager = TowerManager.getInstance()) {
+  constructor(private readonly towerManager: TowerManager = TowerManager.getInstance()) {
     super();
     this.cullableChildren = false;
-    this.towerManager = towerManager;
-    this.createPanelUI();
     this.visible = false;
     // The panel sits over the map, so a press on it must not reach the map (which would
     // deselect the tower and close the panel before its button gets the click)
     this.eventMode = 'static';
-    this.hitArea = new Rectangle(0, 0, UI_LAYOUT.TOWER_INFO_WIDTH, UI_LAYOUT.TOWER_INFO_HEIGHT);
-    this.on('pointerdown', event => {
-      event.stopPropagation();
+    this.hitArea = new Rectangle(0, 0, WIDTH, HEIGHT);
+    this.on('pointerdown', event => event.stopPropagation());
+
+    this.addChild(MetalUI.createPanel(WIDTH, HEIGHT));
+    this.nameText.position.set(80, 14);
+    this.levelText.position.set(80, 41);
+    this.addChild(this.nameText, this.levelText);
+
+    for (let i = 0; i < 4; i++) {
+      const y = STATS_Y + i * STAT_H;
+      const label = MetalUI.createText('', 16, UI_COLORS.TEXT_DIM);
+      label.position.set(PAD, y);
+      const value = MetalUI.createText('', 18, UI_COLORS.TEXT, '700');
+      value.position.set(PAD + 86, y - 1);
+      const next = MetalUI.createText('', 18, UI_COLORS.READY, '700');
+      next.anchor.set(1, 0);
+      next.position.set(WIDTH - PAD, y - 1);
+      this.addChild(label, value, next);
+      this.statTexts.push({ label, value, next });
+    }
+    this.noteText.position.set(PAD, 170);
+    this.addChild(this.noteText);
+
+    this.aimButton = this.addButton('', 'neutral', PAD, 212, INNER, 30, 17, () => {
+      this.selectedTower?.cycleTargetMode();
+      this.updateInfo();
     });
-  }
-
-  public setTowerManager(towerManager: TowerManager): void {
-    this.towerManager = towerManager;
-  }
-
-  public setEconomyState(economyState: EconomyState): void {
-    this.economyState = economyState;
-  }
-
-  private createPanelUI(): void {
-    const width = UI_LAYOUT.TOWER_INFO_WIDTH;
-    const height = UI_LAYOUT.TOWER_INFO_HEIGHT;
-
-    const metal = MetalUI.createMetalPanel({
-      width,
-      height,
-      inset: 8,
-      rivets: true,
-      cautionTop: true,
-      cautionBottom: false,
-      // Not cached: the panel starts hidden, and the Canvas2D fallback drew the cached
-      // background offset up and left over the map (seen by the playtest bot)
-      cache: false,
-    });
-    this.addChild(metal);
-
-    const titleBar = MetalUI.createTitleBar(
-      width - 16,
-      48,
-      'TOWER OPS',
-      'UNIT STATUS',
-      UI_COLORS.WARNING
+    this.upgradeButton = this.addButton('', 'ready', PAD, 248, INNER, 38, 20, () =>
+      this.onUpgradeCallback?.()
     );
-    titleBar.position.set(8, 10);
-    this.addChild(titleBar);
-
-    this.infoText = new Text({
-      text: '',
-      style: {
-        fontFamily: UI_FONTS.HEADER,
-        fontSize: 13,
-        fill: UI_COLORS.WARNING,
-        letterSpacing: 1,
-        wordWrap: true,
-        wordWrapWidth: width - 28,
-      },
-    });
-    this.infoText.position.set(14, 66);
-    this.addChild(this.infoText);
-
-    this.statsText = MetalUI.createMonoText('', 12, UI_COLORS.TEXT_DIM);
-    this.statsText.style.wordWrap = true;
-    this.statsText.style.wordWrapWidth = width - 28;
-    this.statsText.position.set(14, 110);
-    this.addChild(this.statsText);
-
-    // Right-aligned "→ next" column showing what an upgrade would change
-    this.previewText = MetalUI.createMonoText('', 12, UI_COLORS.READY);
-    this.previewText.anchor.set(1, 0);
-    this.previewText.position.set(width - 14, 110);
-    this.addChild(this.previewText);
-
-    // Aiming rule: one tap steps closest -> first -> strongest (T does the same)
-    this.targetButton = MetalUI.createMetalButton({
-      label: 'AIM: CLOSEST',
-      variant: 'alert',
-      width: width - 28,
-      height: 28,
-      fontSize: 12,
-      onClick: () => {
-        this.selectedTower?.cycleTargetMode();
-        this.updateInfo();
-      },
-    });
-    this.targetButton.position.set(14, 192);
-    this.addChild(this.targetButton);
-
-    this.upgradeButton = MetalUI.createMetalButton({
-      label: 'UPGRADE',
-      variant: 'ready',
-      width: width - 28,
-      height: 34,
-      fontSize: 14,
-      onClick: () => this.onUpgradeCallback?.(),
-    });
-    this.upgradeButton.position.set(14, 224);
-    this.addChild(this.upgradeButton);
-
-    // Upgrade path line: blurb of the hovered path, or the path this tower took
-    this.pathText = MetalUI.createMonoText('', 10, UI_COLORS.RANGE);
-    this.pathText.style.wordWrap = true;
-    this.pathText.style.wordWrapWidth = width - 28;
-    this.pathText.position.set(14, 174);
-    this.addChild(this.pathText);
-
-    const gap = 6;
-    const pathWidth = (width - 28 - gap) / 2;
     for (const index of [0, 1] as const) {
-      const button = MetalUI.createMetalButton({
-        label: '',
-        variant: index === 0 ? 'ready' : 'neutral',
-        width: pathWidth,
-        height: 34,
-        fontSize: 10,
-        onClick: () => this.pickPath(index),
-      });
-      button.labelText.style.letterSpacing = 0;
-      button.labelText.style.align = 'center';
-      button.position.set(14 + index * (pathWidth + gap), 224);
+      const button = this.addButton(
+        '',
+        'ready',
+        PAD + index * (HALF + GAP),
+        248,
+        HALF,
+        38,
+        15,
+        () => this.pickPath(index)
+      );
       button.on('pointerover', () => {
         this.hoveredPath = index;
       });
@@ -162,61 +101,55 @@ export class TowerInfoPanel extends UIComponent {
           this.hoveredPath = null;
         }
       });
-      button.visible = false;
-      this.addChild(button);
       this.pathButtons.push(button);
     }
+    const sell = (): void => this.onSellCallback?.();
+    this.sellButton = this.addButton('', 'danger', PAD, 292, INNER, 28, 17, sell);
+    this.repairButton = this.addButton('', 'neutral', PAD, 292, HALF, 28, 16, () =>
+      this.onRepairCallback?.()
+    );
+    this.halfSellButton = this.addButton('', 'danger', PAD + HALF + GAP, 292, HALF, 28, 16, sell);
+  }
 
-    this.sellButton = MetalUI.createMetalButton({
-      label: 'SELL',
-      variant: 'danger',
-      width: width - 28,
-      height: 34,
-      fontSize: 14,
-      onClick: () => this.onSellCallback?.(),
+  private addButton(
+    label: string,
+    variant: 'ready' | 'neutral' | 'danger',
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    fontSize: number,
+    onClick: () => void
+  ): MetalButton {
+    const button = MetalUI.createMetalButton({
+      label,
+      variant,
+      width,
+      height,
+      fontSize,
+      onClick,
     });
-    this.sellButton.position.set(14, 262);
-    this.addChild(this.sellButton);
+    button.position.set(x, y);
+    this.addChild(button);
+    return button;
+  }
 
-    const halfWidth = (width - 28 - 6) / 2;
-    this.repairButton = MetalUI.createMetalButton({
-      label: 'REPAIR',
-      variant: 'ready',
-      width: halfWidth,
-      height: 34,
-      fontSize: 11,
-      onClick: () => this.onRepairCallback?.(),
-    });
-    this.repairButton.position.set(14, 262);
-    this.repairButton.visible = false;
-    this.addChild(this.repairButton);
-
-    this.halfSellButton = MetalUI.createMetalButton({
-      label: 'SELL',
-      variant: 'danger',
-      width: halfWidth,
-      height: 34,
-      fontSize: 11,
-      onClick: () => this.onSellCallback?.(),
-    });
-    this.halfSellButton.position.set(14 + halfWidth + 6, 262);
-    this.halfSellButton.visible = false;
-    this.addChild(this.halfSellButton);
+  public setEconomyState(economyState: EconomyState): void {
+    this.economyState = economyState;
   }
 
   /**
    * Where the panel sits for a tower at this screen x: inside the play area on the side away
-   * from the tower, just above the bottom bar. It used to sit in the shop column and cover the
-   * lower shop buttons (Grenade, Sludge), so towers couldn't be bought while one was selected.
+   * from the tower, just above the bottom bar, so it never covers the shop.
    */
   public static placementFor(towerScreenX: number): { x: number; y: number } {
     const margin = 10;
     const playWidth = UI_DIMENSIONS.PLAY_AREA_WIDTH;
     const bottom = UI_DIMENSIONS.HEIGHT - GameConfig.UI_BOTTOM_BAR_HEIGHT;
-    const y = bottom - UI_LAYOUT.TOWER_INFO_HEIGHT - margin;
-    const x =
-      towerScreenX > playWidth / 2 ? margin : playWidth - UI_LAYOUT.TOWER_INFO_WIDTH - margin;
-    return { x, y };
+    return {
+      x: towerScreenX > playWidth / 2 ? margin : playWidth - WIDTH - margin,
+      y: bottom - HEIGHT - margin,
+    };
   }
 
   public showTowerInfo(tower: Tower): void {
@@ -241,192 +174,119 @@ export class TowerInfoPanel extends UIComponent {
     this.onUpgradeCallback?.(paths[index].id);
   }
 
-  /** Upgrade-path buttons, blurb line and which of UPGRADE / path buttons is showing. */
-  private updatePathControls(upgradeCost: number): void {
+  private updateInfo(): void {
     const tower = this.selectedTower;
     if (!tower) {
       return;
     }
-    const choosing = tower.needsSpecialtyChoice();
-    const paths = getSpecialties(tower.getType());
-    this.upgradeButton.visible = !choosing;
-    for (const [index, button] of this.pathButtons.entries()) {
-      button.visible = choosing && paths !== null;
-      if (button.visible && paths) {
-        const label = `${paths[index].name}\n$${upgradeCost}`;
-        if (button.labelText.text !== label) {
-          button.labelText.text = label;
-        }
-      }
-    }
+    const type = tower.getType();
+    const level = tower.getUpgradeLevel();
+    this.updateHeader(tower, type, level);
+    this.updateStats(tower, type, level);
+    this.updateNote(tower, type);
+    this.aimButton.labelText.text = `AIM: ${targetModeLabel(tower.getTargetMode())}  (T)`;
+    this.updateUpgrade(tower, type, level);
+    this.updateSell(tower);
+  }
 
-    let line = '';
-    if (choosing && paths) {
-      line =
-        this.hoveredPath === null
-          ? 'PICK AN UPGRADE PATH'
-          : `${paths[this.hoveredPath].name}: ${paths[this.hoveredPath].blurb}`;
-    } else if (tower.getSpecialty()) {
-      line = `PATH: ${tower.getSpecialty()?.name}`;
+  private updateHeader(tower: Tower, type: string, level: number): void {
+    const key = `${type}:${level}`;
+    if (key !== this.portraitKey) {
+      this.portraitKey = key;
+      this.portrait?.destroy({ children: true });
+      this.portrait = towerPortrait(type, level, 56);
+      this.portrait.position.set(42, 38);
+      this.addChild(this.portrait);
     }
-    if (this.pathText.text !== line) {
-      this.pathText.text = line;
+    this.nameText.text = towerInfo(type).name.toUpperCase();
+    if (tower.isWrecked()) {
+      this.levelText.text = 'Wrecked. Repair to use it.';
+      this.levelText.style.fill = UI_COLORS.ALERT;
+    } else {
+      const hurt = tower.getMissingHealth() > 0;
+      this.levelText.text = hurt
+        ? `Level ${level}, health ${Math.ceil(tower.getHealthPercentage())}%`
+        : `Level ${level} of ${tower.getMaxUpgradeLevel()}`;
+      this.levelText.style.fill = hurt ? UI_COLORS.ALERT : UI_COLORS.TEXT_DIM;
     }
   }
 
-  private updateInfo(): void {
-    if (!this.selectedTower) {
-      return;
-    }
+  /** The path the next level would have: the tower's own, or the one under the pointer. */
+  private nextPath(tower: Tower): TowerSpecialty | null {
+    const paths = getSpecialties(tower.getType());
+    const pointed = this.hoveredPath !== null && paths ? paths[this.hoveredPath] : null;
+    return tower.getSpecialty() ?? (tower.needsSpecialtyChoice() ? pointed : null);
+  }
 
-    const type = this.selectedTower.getType();
-    const level = this.selectedTower.getUpgradeLevel();
-    const damage = this.selectedTower.getDamage();
-    const range = this.selectedTower.getRange();
-    const fireRate = this.selectedTower.getFireRate();
+  private updateStats(tower: Tower, type: string, level: number): void {
+    const next = tower.canUpgrade()
+      ? applySpecialty(
+          {
+            damage: this.towerManager.calculateTowerDamage(type, level + 1),
+            range: this.towerManager.calculateTowerRange(type, level + 1),
+            fireRate: this.towerManager.calculateTowerFireRate(type, level + 1),
+          },
+          this.nextPath(tower)
+        )
+      : null;
+    const now = {
+      damage: tower.getDamage(),
+      range: tower.getRange(),
+      fireRate: tower.getFireRate(),
+    };
+    const rows = towerStatRows(type, level, now, next);
+    this.statTexts.forEach((texts, i) => {
+      const row = rows[i];
+      texts.label.text = row?.label ?? '';
+      texts.value.text = row?.value ?? '';
+      texts.next.text = row?.next ? `> ${row.next}` : '';
+    });
+  }
 
-    const status = this.selectedTower.isWrecked() ? '  WRECKED' : '';
-    const infoNext = `${this.getTowerDisplayName(type).toUpperCase()}\nLVL ${level}/${this.selectedTower.getMaxUpgradeLevel()}${status}`;
-    if (this.infoText.text !== infoNext) {
-      this.infoText.text = infoNext;
-    }
-
-    if (type === 'Sludge') {
-      const slowPercent = Math.round((0.1 + (level - 1) * 0.075) * 100);
-      const poolRadius = 35 + (level - 1) * 3;
-      const statsNext = `SLOW: ${slowPercent}%\nPOOL: ${poolRadius}px\nRNG: ${range}\nRATE: ${fireRate}/s\nHP: ${this.selectedTower.getHealth()}/${this.selectedTower.getMaxHealth()}`;
-      if (this.statsText.text !== statsNext) {
-        this.statsText.text = statsNext;
-      }
+  private updateNote(tower: Tower, type: string): void {
+    const paths = getSpecialties(type);
+    const specialty = tower.getSpecialty();
+    if (tower.needsSpecialtyChoice() && paths) {
+      this.noteText.text =
+        this.hoveredPath === null
+          ? 'Level 3 picks a path. Point at one to see it.'
+          : pathLine(paths[this.hoveredPath]);
     } else {
-      const statsNext = `DMG: ${damage}\nRNG: ${range}\nRATE: ${fireRate}/s\nHP: ${this.selectedTower.getHealth()}/${this.selectedTower.getMaxHealth()}`;
-      if (this.statsText.text !== statsNext) {
-        this.statsText.text = statsNext;
+      this.noteText.text = specialty ? pathLine(specialty) : (TOWER_COMBO_TEXT[type] ?? '');
+    }
+  }
+
+  private updateUpgrade(tower: Tower, type: string, level: number): void {
+    const cost =
+      this.economyState?.getUpgradeCost(tower) ??
+      this.towerManager.calculateUpgradeCost(type, level);
+    const affordable = (this.economyState?.getMoney() ?? Number.POSITIVE_INFINITY) >= cost;
+    const paths = getSpecialties(type);
+    const choosing = tower.needsSpecialtyChoice() && paths !== null;
+    this.upgradeButton.visible = !choosing;
+    this.upgradeButton.labelText.text = tower.canUpgrade() ? `UPGRADE $${cost}` : 'FULLY UPGRADED';
+    MetalUI.setEnabled(this.upgradeButton, tower.canUpgrade() && affordable);
+    this.pathButtons.forEach((button, i) => {
+      button.visible = choosing;
+      if (choosing && paths) {
+        button.labelText.text = `${paths[i].name}\n$${cost}`;
+        button.alpha = affordable ? 1 : 0.5;
       }
-    }
+    });
+  }
 
-    this.updatePreview(type, level, { damage, range, fireRate });
-
-    const aimNext = `AIM: ${targetModeLabel(this.selectedTower.getTargetMode())}  [T]`;
-    if (this.targetButton.labelText.text !== aimNext) {
-      this.targetButton.labelText.text = aimNext;
-    }
-
-    const upgradeCost = this.economyState
-      ? this.economyState.getUpgradeCost(this.selectedTower)
-      : this.towerManager.calculateUpgradeCost(type, level);
-    const canUpgrade = this.selectedTower.canUpgrade();
-    this.updatePathControls(upgradeCost);
-
-    if (canUpgrade) {
-      const upgradeNext = `UPGRADE $${upgradeCost}`;
-      if (this.upgradeButton.labelText.text !== upgradeNext) {
-        this.upgradeButton.labelText.text = upgradeNext;
-      }
-      this.upgradeButton.alpha = 1;
-      this.upgradeButton.eventMode = 'static';
-    } else {
-      if (this.upgradeButton.labelText.text !== 'MAX LEVEL') {
-        this.upgradeButton.labelText.text = 'MAX LEVEL';
-      }
-      this.upgradeButton.alpha = 0.5;
-      this.upgradeButton.eventMode = 'none';
-    }
-
-    const sellValue = this.economyState
-      ? this.economyState.getSellValue(this.selectedTower)
-      : (() => {
-          const baseCost = this.towerManager.getTowerCost(type);
-          let totalCost = baseCost;
-          for (let i = 1; i < level; i++) {
-            totalCost += this.towerManager.calculateUpgradeCost(type, i);
-          }
-          return Math.floor(totalCost * 0.75);
-        })();
-    const sellNext = `SELL $${sellValue}`;
-    if (this.sellButton.labelText.text !== sellNext) {
-      this.sellButton.labelText.text = sellNext;
-    }
-
-    const repairCost = this.economyState?.getRepairCost(this.selectedTower) ?? 0;
+  private updateSell(tower: Tower): void {
+    const sell = `SELL $${this.economyState?.getSellValue(tower) ?? 0}`;
+    this.sellButton.labelText.text = sell;
+    this.halfSellButton.labelText.text = sell;
+    const repairCost = this.economyState?.getRepairCost(tower) ?? 0;
     const damaged = repairCost > 0;
     this.sellButton.visible = !damaged;
     this.repairButton.visible = damaged;
     this.halfSellButton.visible = damaged;
     if (damaged) {
-      const repairNext = `REPAIR $${repairCost}`;
-      if (this.repairButton.labelText.text !== repairNext) {
-        this.repairButton.labelText.text = repairNext;
-      }
-      if (this.halfSellButton.labelText.text !== sellNext) {
-        this.halfSellButton.labelText.text = sellNext;
-      }
-      const affordable = (this.economyState?.getMoney() ?? 0) >= repairCost;
-      this.repairButton.alpha = affordable ? 1 : 0.5;
-    }
-  }
-
-  /** Fill the "→ next" column from the stats the tower would have one level up. */
-  private updatePreview(
-    type: string,
-    level: number,
-    current: { damage: number; range: number; fireRate: number }
-  ): void {
-    let lines: string[] = [];
-    if (this.selectedTower?.canUpgrade()) {
-      const tower = this.selectedTower;
-      const paths = getSpecialties(type);
-      // The path the next level would have: the tower's own, or the hovered choice
-      const path =
-        tower.getSpecialty() ??
-        (tower.needsSpecialtyChoice() && paths && this.hoveredPath !== null
-          ? paths[this.hoveredPath]
-          : null);
-      const next = applySpecialty(
-        {
-          damage: this.towerManager.calculateTowerDamage(type, level + 1),
-          range: this.towerManager.calculateTowerRange(type, level + 1),
-          fireRate: this.towerManager.calculateTowerFireRate(type, level + 1),
-        },
-        path
-      );
-      if (type === 'Sludge') {
-        // Same rows as the Sludge stats block: SLOW, POOL, RNG, RATE, HP
-        const slow = (lvl: number): number => Math.round((0.1 + (lvl - 1) * 0.075) * 100);
-        const pool = (lvl: number): number => 35 + (lvl - 1) * 3;
-        lines = [
-          previewStat(slow(level), slow(level + 1), '%'),
-          previewStat(pool(level), pool(level + 1), 'px'),
-          previewStat(current.range, next.range),
-          previewStat(current.fireRate, next.fireRate, '/s'),
-          '',
-        ];
-      } else {
-        lines = buildStandardPreview(current, next);
-      }
-    }
-    const text = lines.join('\n');
-    if (this.previewText.text !== text) {
-      this.previewText.text = text;
-    }
-  }
-
-  private getTowerDisplayName(type: string): string {
-    switch (type) {
-      case 'MachineGun':
-        return 'Machine Gun';
-      case 'Sniper':
-        return 'Sniper';
-      case 'Shotgun':
-        return 'Shotgun';
-      case 'Flame':
-        return 'Flame';
-      case 'Tesla':
-        return 'Tesla';
-      case 'Sludge':
-        return 'Sludge';
-      default:
-        return type;
+      this.repairButton.labelText.text = `REPAIR $${repairCost}`;
+      MetalUI.setEnabled(this.repairButton, (this.economyState?.getMoney() ?? 0) >= repairCost);
     }
   }
 

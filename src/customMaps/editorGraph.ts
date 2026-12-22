@@ -1,4 +1,4 @@
-import type { Waypoint } from '../managers/PathfindingManager';
+import type { Waypoint } from '../path/pathGraph';
 import { nodesReachingEnd, type PathGraph, resolveRandomPath } from '../path/pathGraph';
 import type {
   CustomDecoration,
@@ -76,7 +76,7 @@ function successors(graph: EditorGraph, id: string): string[] {
 }
 
 /** True when `target` can be reached by following roads forward from `start`. */
-export function leadsTo(graph: EditorGraph, start: string, target: string): boolean {
+function leadsTo(graph: EditorGraph, start: string, target: string): boolean {
   const seen = new Set<string>();
   const stack = [start];
   while (stack.length > 0) {

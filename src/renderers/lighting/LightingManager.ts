@@ -156,10 +156,6 @@ export class LightingManager {
     return this.pointLights.length > 0;
   }
 
-  public clearPointLights(): void {
-    this.pointLights = [];
-  }
-
   /** How strongly, in what colour and from which side nearby point lights light the spot (x, y). */
   public sampleEnvironment(x: number, y: number): EnvironmentSample {
     let total = 0;

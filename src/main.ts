@@ -5,8 +5,10 @@ import { createApp } from './core/Application';
 import { registerDebugConsoleAPIs } from './core/DebugConsole';
 import { bindDebugHotkeys } from './core/DebugHotkeys';
 import { startGameLoop } from './core/GameLoop';
+import { syncGameHud } from './core/hud';
 import { bindInput } from './core/InputBindings';
-import { createUI, setupCampClickCallback, syncGameHud } from './core/UISetup';
+import { loadFonts } from './core/loadFonts';
+import { createUI } from './core/UISetup';
 import {
   applyUrlDevOverrides,
   PathDebugOverlay,
@@ -71,13 +73,13 @@ function requestedDayNightSeconds(): number {
   DebugUtils.info('Initializing game...');
 
   setupMobileShell();
-  const { app, pixelArtRenderer, scaleManager } = await createApp();
+  const [{ app, scaleManager }] = await Promise.all([createApp(), loadFonts()]);
 
   const gameManager = new GameManager(app);
   const timeControlManager = new TimeControlManager();
   const inputManager = new InputManager(app, scaleManager);
   inputManager.setCamera(gameManager.getCamera());
-  gameManager.setInputManager(inputManager);
+  gameManager.createMapRenderer();
 
   const worldContainer = gameManager.getWorldContainer();
   const pathOverlay = new PathDebugOverlay(worldContainer);
@@ -112,7 +114,6 @@ function requestedDayNightSeconds(): number {
     const defaultLevel = DevConfig.TESTING.DEFAULT_LEVEL || 'level1';
     gameManager.startGameWithLevel(defaultLevel);
     ui.uiManager.setState(GameConfig.GAME_STATES.PLAYING);
-    setupCampClickCallback(gameManager, ui.campUpgradePanel);
     syncGameHud(gameManager, ui);
     refreshPathOverlay();
   } else {
@@ -122,7 +123,7 @@ function requestedDayNightSeconds(): number {
     refreshPathOverlay();
   }
 
-  startGameLoop(app, gameManager, timeControlManager, ui, pixelArtRenderer, {
+  startGameLoop(app, gameManager, timeControlManager, ui, {
     updateRangeOverlay: refreshRangeOverlay,
     updateCamera: deltaMs => inputManager.updateCamera(deltaMs),
   });

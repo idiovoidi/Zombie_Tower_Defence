@@ -27,7 +27,7 @@ export interface WeightedSegment {
   weight: number;
 }
 
-const BURN_DAMAGE = 45; // BurnState: 15/s for 3 s
+const BURN_DAMAGE = 90; // BurnState: 30/s for 3 s
 
 export function statsAt(type: string, level: number, specialty: TowerSpecialty | null) {
   return applySpecialty(

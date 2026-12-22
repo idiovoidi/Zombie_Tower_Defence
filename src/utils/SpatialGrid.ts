@@ -357,13 +357,6 @@ export class SpatialGrid<T extends SpatialEntity> {
   }
 
   /**
-   * Get all entities in the grid
-   */
-  public getAllEntities(): T[] {
-    return Array.from(this.entityToCell.keys());
-  }
-
-  /**
    * Get comprehensive grid statistics for debugging and performance monitoring
    */
   public getStats(): GridStats {

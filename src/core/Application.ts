@@ -5,17 +5,7 @@ import { setStaticCachingAllowed } from '../utils/staticCache';
 
 export interface AppContext {
   app: Application;
-  pixelArtRenderer: Awaited<ReturnType<typeof createPixelArtRenderer>>;
   scaleManager: ScaleManager;
-}
-
-type PixelArtRendererClass = InstanceType<
-  typeof import('../utils/PixelArtRenderer').PixelArtRenderer
->;
-
-async function createPixelArtRenderer(app: Application): Promise<PixelArtRendererClass> {
-  const { PixelArtRenderer } = await import('../utils/PixelArtRenderer');
-  return new PixelArtRenderer(app, app.stage);
 }
 
 export async function createApp(): Promise<AppContext> {
@@ -35,18 +25,10 @@ export async function createApp(): Promise<AppContext> {
   setStaticCachingAllowed(app.renderer.name !== 'canvas');
 
   extensions.add(CullerPlugin);
-  console.log('🎮 Culling enabled for off-screen objects');
 
   document.getElementById('pixi-container')?.appendChild(app.canvas);
 
-  console.log('🎮 Pixel-perfect mode: Use PixelArtRenderer for true pixel art');
-
-  const pixelArtRenderer = await createPixelArtRenderer(app);
-
-  // Uncomment to enable pixel art rendering (renders at lower resolution)
-  // pixelArtRenderer.enable(3); // 3x scale = 1/3 resolution
-
   const scaleManager = new ScaleManager(app);
 
-  return { app, pixelArtRenderer, scaleManager };
+  return { app, scaleManager };
 }

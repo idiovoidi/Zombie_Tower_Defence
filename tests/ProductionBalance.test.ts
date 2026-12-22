@@ -29,15 +29,15 @@ describe('production balance (debug off)', () => {
 
   test('tower costs and ranges use the tuned scale', () => {
     const tm = new TowerManager();
-    expect(tm.getTowerCost('MachineGun')).toBe(25);
-    expect(tm.getTowerCost('Sniper')).toBe(90);
-    expect(tm.getTowerCost('Shotgun')).toBe(40);
-    expect(tm.getTowerCost('Flame')).toBe(75);
-    expect(tm.getTowerCost('Tesla')).toBe(150);
-    expect(tm.getTowerCost('Grenade')).toBe(125);
-    expect(tm.getTowerCost('Sludge')).toBe(80);
+    expect(tm.getTowerCost('MachineGun')).toBe(60);
+    expect(tm.getTowerCost('Sniper')).toBe(160);
+    expect(tm.getTowerCost('Shotgun')).toBe(90);
+    expect(tm.getTowerCost('Flame')).toBe(130);
+    expect(tm.getTowerCost('Tesla')).toBe(190);
+    expect(tm.getTowerCost('Grenade')).toBe(180);
+    expect(tm.getTowerCost('Sludge')).toBe(100);
     expect(tm.calculateTowerRange('MachineGun', 1)).toBe(210);
-    expect(tm.calculateTowerRange('Sniper', 1)).toBe(460);
+    expect(tm.calculateTowerRange('Sniper', 1)).toBe(430);
   });
 
   test('starting economy is 1000 money / 100 lives', () => {

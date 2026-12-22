@@ -1,4 +1,4 @@
-import type { Container, Graphics } from 'pixi.js';
+import type { Container } from 'pixi.js';
 import { EffectCleanupManager } from './EffectCleanupManager';
 
 /**
@@ -130,20 +130,6 @@ export class ResourceCleanupManager {
         break;
       }
     }
-  }
-
-  /**
-   * Register a custom cleanup callback
-   */
-  public static registerCleanupCallback(callback: () => void): void {
-    ResourceCleanupManager.cleanupCallbacks.add(callback);
-  }
-
-  /**
-   * Unregister a cleanup callback
-   */
-  public static unregisterCleanupCallback(callback: () => void): void {
-    ResourceCleanupManager.cleanupCallbacks.delete(callback);
   }
 
   /**
@@ -304,55 +290,6 @@ export class ResourceCleanupManager {
 
     // Verify cleanup was successful
     ResourceCleanupManager.verifyCleanup(stateBefore, 'game');
-  }
-
-  /**
-   * Utility: Safely destroy a Graphics object
-   * Per pixijs-scene-container skill: use destroy options for proper cleanup
-   */
-  public static destroyGraphics(graphics: Graphics | null | undefined): void {
-    if (!graphics) {
-      return;
-    }
-
-    try {
-      if (graphics.parent) {
-        graphics.parent.removeChild(graphics);
-      }
-      // Proper destroy with children cleanup
-      graphics.destroy({ children: true });
-    } catch (_error) {
-      // Graphics already destroyed or invalid
-    }
-  }
-
-  /**
-   * Utility: Safely destroy a Container and all its children
-   * Per pixijs-scene-container skill: use { children: true } instead of manual cleanup
-   */
-  public static destroyContainer(container: Container | null | undefined): void {
-    if (!container) {
-      return;
-    }
-
-    try {
-      // Per pixijs-performance skill: If cacheAsTexture is on, disable it before destroying
-      if (
-        (container as unknown as { cacheAsTexture: { active: boolean } }).cacheAsTexture?.active
-      ) {
-        (container as unknown as { cacheAsTexture: (active: boolean) => void }).cacheAsTexture(
-          false
-        );
-      }
-
-      // Per pixijs-scene-container: use { children: true } for recursive destroy
-      if (container.parent) {
-        container.parent.removeChild(container);
-      }
-      container.destroy({ children: true });
-    } catch (_error) {
-      // Container already destroyed or invalid
-    }
   }
 
   /**

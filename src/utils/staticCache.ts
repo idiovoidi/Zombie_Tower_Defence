@@ -14,10 +14,6 @@ export function setStaticCachingAllowed(allowed: boolean): void {
   cachingAllowed = allowed;
 }
 
-export function isStaticCachingAllowed(): boolean {
-  return cachingAllowed;
-}
-
 /** Cache a container of static parts as one texture, where the renderer draws that correctly. */
 export function cacheStatic(container: Container): void {
   if (cachingAllowed) {

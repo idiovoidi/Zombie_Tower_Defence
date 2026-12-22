@@ -1,10 +1,4 @@
-import {
-  type Application,
-  Container,
-  type FederatedPointerEvent,
-  Graphics,
-  Rectangle,
-} from 'pixi.js';
+import { type Application, type FederatedPointerEvent, Rectangle } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
 import { CAMERA, UI_DIMENSIONS } from '../config/visualConstants';
 import type { Camera } from '../utils/Camera';
@@ -22,7 +16,6 @@ export class InputManager {
   private app: Application;
   private scaleManager: ScaleManager;
   private camera: Camera | null = null;
-  private worldParent: Container | null = null;
   private callbacks: {
     onPointerDown: ((coords: InputCoordinates, event: FederatedPointerEvent) => void)[];
     onPointerMove: ((coords: InputCoordinates, event: FederatedPointerEvent) => void)[];
@@ -32,8 +25,6 @@ export class InputManager {
     onKeyUp: ((key: string, event: KeyboardEvent) => void)[];
   };
   private debugMode = false;
-  private campClickArea: Container | null = null;
-  private onCampClickCallback: (() => void) | null = null;
   private pressedKeys: Set<string> = new Set();
 
   private isPanning = false;
@@ -76,10 +67,6 @@ export class InputManager {
 
   public setCamera(camera: Camera): void {
     this.camera = camera;
-  }
-
-  public setWorldParent(container: Container): void {
-    this.worldParent = container;
   }
 
   public isCameraPanning(): boolean {
@@ -496,14 +483,6 @@ export class InputManager {
     this.callbacks.onKeyUp.push(callback);
   }
 
-  public isKeyPressed(key: string): boolean {
-    return this.pressedKeys.has(key);
-  }
-
-  public isInGameArea(coords: InputCoordinates): boolean {
-    return this.isInPlayAreaDesign(coords.design.x, coords.design.y);
-  }
-
   /** True when the pointer is over the visible map, not the shop, info panel or bottom bar. */
   public isOverMapView(coords: InputCoordinates): boolean {
     const { x, y } = coords.design;
@@ -519,11 +498,6 @@ export class InputManager {
     return x >= 0 && x <= UI_DIMENSIONS.PLAY_AREA_WIDTH && y >= 0 && y <= UI_DIMENSIONS.HEIGHT;
   }
 
-  public getGameCoordinates(screenX: number, screenY: number): { x: number; y: number } {
-    const design = this.scaleManager.screenToGame(screenX, screenY);
-    return this.camera ? this.camera.designToWorld(design.x, design.y) : design;
-  }
-
   public setDebugMode(enabled: boolean): void {
     this.debugMode = enabled;
   }
@@ -534,59 +508,5 @@ export class InputManager {
 
   public getDebugInfo(): string {
     return this.scaleManager.getDebugInfo();
-  }
-
-  public setCampClickCallback(callback: () => void): void {
-    this.onCampClickCallback = callback;
-  }
-
-  public createCampClickArea(campX: number, campY: number): void {
-    if (this.campClickArea) {
-      this.campClickArea.parent?.removeChild(this.campClickArea);
-      this.campClickArea.destroy();
-    }
-
-    this.campClickArea = new Container();
-    this.campClickArea.eventMode = 'static';
-    this.campClickArea.cursor = 'pointer';
-    this.campClickArea.zIndex = CAMERA.CAMP_HIT_Z_INDEX;
-
-    const hitbox = new Graphics();
-    hitbox.rect(campX - 65, campY - 60, 130, 110).fill({ color: 0x000000, alpha: 0.001 });
-    hitbox.eventMode = 'static';
-    this.campClickArea.addChild(hitbox);
-
-    const hoverBorder = new Graphics();
-    hoverBorder.visible = false;
-    this.campClickArea.addChild(hoverBorder);
-
-    this.campClickArea.on('pointerover', () => {
-      hoverBorder.clear();
-      hoverBorder.rect(campX - 65, campY - 60, 130, 110).stroke({ width: 3, color: 0xffcc00 });
-      hoverBorder.visible = true;
-    });
-
-    this.campClickArea.on('pointerout', () => {
-      hoverBorder.visible = false;
-    });
-
-    this.campClickArea.on('pointerdown', event => {
-      event.stopPropagation();
-      event.preventDefault();
-      if (this.onCampClickCallback) {
-        this.onCampClickCallback();
-      }
-    });
-
-    const parent = this.worldParent ?? this.app.stage;
-    parent.addChild(this.campClickArea);
-  }
-
-  public clearCampClickArea(): void {
-    if (this.campClickArea) {
-      this.campClickArea.parent?.removeChild(this.campClickArea);
-      this.campClickArea.destroy();
-      this.campClickArea = null;
-    }
   }
 }

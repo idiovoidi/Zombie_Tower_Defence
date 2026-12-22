@@ -1,119 +1,164 @@
+import type { ProgressStorage } from './CampaignProgress';
+
+/**
+ * The camp: permanent upgrades bought with campaign stars. They apply to every level, are saved
+ * between visits and can be handed back at any time for a full refund.
+ */
+
+export type CampUpgradeId = 'walls' | 'scavengers' | 'cache' | 'workshop' | 'radio';
+
 export interface CampUpgrade {
-  id: string;
+  id: CampUpgradeId;
   name: string;
+  /** What one level does. */
   description: string;
-  baseCost: number;
-  level: number;
-  maxLevel: number;
 }
 
-/** Effect of one level of each camp upgrade. */
-export const CAMP_UPGRADE_EFFECTS = {
-  LIVES_PER_DEFENSE_LEVEL: 5,
-  REWARD_BONUS_PER_ECONOMY_LEVEL: 0.1,
-  COST_DISCOUNT_PER_TRAINING_LEVEL: 0.05,
+export const CAMP_MAX_LEVEL = 3;
+/** Stars for level 1, 2 and 3. Everything maxed takes all 30 campaign stars. */
+const CAMP_LEVEL_COST: readonly number[] = [1, 2, 3];
+
+const CAMP_EFFECTS = {
+  LIVES_PER_WALLS: 10,
+  REWARD_PER_SCAVENGERS: 0.08,
+  MONEY_PER_CACHE: 75,
+  DISCOUNT_PER_WORKSHOP: 0.04,
+  CALL_IN_DISCOUNT_PER_RADIO: 0.12,
+  CALL_IN_COOLDOWN_PER_RADIO: 0.1,
 } as const;
 
+export const CAMP_UPGRADES: readonly CampUpgrade[] = [
+  { id: 'walls', name: 'High walls', description: '+10 survivors at the start of a level' },
+  { id: 'scavengers', name: 'Scavengers', description: '+8% money from kills' },
+  { id: 'cache', name: 'Supply cache', description: '+$75 to start with' },
+  { id: 'workshop', name: 'Workshop', description: 'Towers cost 4% less' },
+  { id: 'radio', name: 'Radio mast', description: 'Call-ins 12% cheaper, back 10% sooner' },
+];
+
+const STORAGE_KEY = 'ztd.camp.v1';
+
+function defaultStorage(): ProgressStorage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null; // blocked storage: upgrades last for this visit only
+  }
+}
+
 export class CampUpgradeManager {
-  private upgrades: Map<string, CampUpgrade>;
-  private purchaseListeners: Array<(upgradeId: string, level: number) => void> = [];
+  private readonly levels = new Map<CampUpgradeId, number>();
+  private readonly listeners: Array<() => void> = [];
 
-  constructor() {
-    this.upgrades = new Map();
-    this.initializeUpgrades();
+  constructor(
+    /** Stars earned across the campaign. */
+    private readonly starsEarned: () => number,
+    private readonly storage: ProgressStorage | null = defaultStorage()
+  ) {
+    this.load();
   }
 
-  private initializeUpgrades(): void {
-    // Define available camp upgrades
-    this.upgrades.set('defense', {
-      id: 'defense',
-      name: 'Fortifications',
-      description: '+5 lives now and at the start of every level',
-      baseCost: 500,
-      level: 0,
-      maxLevel: 5,
-    });
-
-    this.upgrades.set('economy', {
-      id: 'economy',
-      name: 'Scavenging',
-      description: '+10% money from every kill',
-      baseCost: 400,
-      level: 0,
-      maxLevel: 5,
-    });
-
-    this.upgrades.set('training', {
-      id: 'training',
-      name: 'Training Grounds',
-      description: 'Towers cost 5% less per level',
-      baseCost: 600,
-      level: 0,
-      maxLevel: 5,
-    });
+  public getLevel(id: CampUpgradeId): number {
+    return this.levels.get(id) ?? 0;
   }
 
-  public getAvailableUpgrades(): CampUpgrade[] {
-    return Array.from(this.upgrades.values());
+  /** Stars for the next level, or null at the top. */
+  public getNextCost(id: CampUpgradeId): number | null {
+    return CAMP_LEVEL_COST[this.getLevel(id)] ?? null;
   }
 
-  public canUpgrade(upgradeId: string): boolean {
-    const upgrade = this.upgrades.get(upgradeId);
-    if (!upgrade) {
+  public getStarsSpent(): number {
+    let spent = 0;
+    for (const level of this.levels.values()) {
+      for (let i = 0; i < level; i++) {
+        spent += CAMP_LEVEL_COST[i];
+      }
+    }
+    return spent;
+  }
+
+  public getStarsFree(): number {
+    return Math.max(0, this.starsEarned() - this.getStarsSpent());
+  }
+
+  public canBuy(id: CampUpgradeId): boolean {
+    const cost = this.getNextCost(id);
+    return cost !== null && cost <= this.getStarsFree();
+  }
+
+  public buy(id: CampUpgradeId): boolean {
+    if (!this.canBuy(id)) {
       return false;
     }
-    return upgrade.level < upgrade.maxLevel;
-  }
-
-  public getUpgradeCost(upgradeId: string): number {
-    const upgrade = this.upgrades.get(upgradeId);
-    if (!upgrade) {
-      return 0;
-    }
-
-    // Cost increases with each level
-    return Math.floor(upgrade.baseCost * 1.5 ** upgrade.level);
-  }
-
-  public purchaseUpgrade(upgradeId: string): boolean {
-    const upgrade = this.upgrades.get(upgradeId);
-    if (!upgrade || !this.canUpgrade(upgradeId)) {
-      return false;
-    }
-
-    upgrade.level++;
-    for (const listener of this.purchaseListeners) {
-      listener(upgradeId, upgrade.level);
-    }
+    this.levels.set(id, this.getLevel(id) + 1);
+    this.changed();
     return true;
   }
 
-  /** Called after each successful purchase, so the game can apply the effect. */
-  public onPurchase(listener: (upgradeId: string, level: number) => void): void {
-    this.purchaseListeners.push(listener);
+  /** Hand everything back and get every star to spend again. */
+  public refundAll(): void {
+    this.levels.clear();
+    this.changed();
   }
 
-  /** Extra lives granted at the start of each level by Fortifications. */
+  public onChange(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
   public getStartingLivesBonus(): number {
-    return this.getUpgradeLevel('defense') * CAMP_UPGRADE_EFFECTS.LIVES_PER_DEFENSE_LEVEL;
+    return this.getLevel('walls') * CAMP_EFFECTS.LIVES_PER_WALLS;
   }
 
-  /** Kill-reward multiplier from Scavenging (1 = no bonus). */
+  public getStartingMoneyBonus(): number {
+    return this.getLevel('cache') * CAMP_EFFECTS.MONEY_PER_CACHE;
+  }
+
+  /** Kill-reward multiplier (1 = no bonus). */
   public getRewardMultiplier(): number {
-    return (
-      1 + this.getUpgradeLevel('economy') * CAMP_UPGRADE_EFFECTS.REWARD_BONUS_PER_ECONOMY_LEVEL
-    );
+    return 1 + this.getLevel('scavengers') * CAMP_EFFECTS.REWARD_PER_SCAVENGERS;
   }
 
-  /** Tower cost multiplier from Training Grounds (1 = full price). */
+  /** Tower price multiplier (1 = full price). */
   public getTowerCostMultiplier(): number {
-    return (
-      1 - this.getUpgradeLevel('training') * CAMP_UPGRADE_EFFECTS.COST_DISCOUNT_PER_TRAINING_LEVEL
-    );
+    return 1 - this.getLevel('workshop') * CAMP_EFFECTS.DISCOUNT_PER_WORKSHOP;
   }
 
-  public getUpgradeLevel(upgradeId: string): number {
-    const upgrade = this.upgrades.get(upgradeId);
-    return upgrade ? upgrade.level : 0;
+  public getCallInCostMultiplier(): number {
+    return 1 - this.getLevel('radio') * CAMP_EFFECTS.CALL_IN_DISCOUNT_PER_RADIO;
+  }
+
+  public getCallInCooldownMultiplier(): number {
+    return 1 - this.getLevel('radio') * CAMP_EFFECTS.CALL_IN_COOLDOWN_PER_RADIO;
+  }
+
+  private changed(): void {
+    try {
+      this.storage?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(this.levels)));
+    } catch {
+      // Quota or blocked storage: the upgrade still counts for this visit
+    }
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  private load(): void {
+    try {
+      const saved = JSON.parse(this.storage?.getItem(STORAGE_KEY) ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      for (const { id } of CAMP_UPGRADES) {
+        const level = saved[id];
+        if (typeof level === 'number' && Number.isInteger(level) && level > 0) {
+          this.levels.set(id, Math.min(CAMP_MAX_LEVEL, level));
+        }
+      }
+    } catch {
+      this.levels.clear();
+    }
+    // Saved levels can't be worth more than the stars behind them (an edited or partial save)
+    if (this.getStarsSpent() > this.starsEarned()) {
+      this.levels.clear();
+    }
   }
 }

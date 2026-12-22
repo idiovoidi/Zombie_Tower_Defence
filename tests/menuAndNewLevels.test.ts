@@ -84,7 +84,6 @@ const level = (over: Partial<LevelData> = {}): LevelData => ({
   startingMoney: 600,
   startingLives: 60,
   totalWaves: 15,
-  resourceModifiers: { wood: 1, metal: 1, energy: 1 },
   ...over,
 });
 
@@ -94,23 +93,30 @@ describe('level card text', () => {
     expect(levelCardStatus(level(), none).text).toBe('NEW');
     expect(levelCardStatus(level(), { ...none, bestWave: () => 7 }).text).toBe('BEST WAVE 7');
     expect(
-      levelCardStatus(level(), { isCompleted: () => true, bestWave: () => 15, stars: () => 2 }).text
-    ).toBe('★★☆');
+      levelCardStatus(level(), { isCompleted: () => true, bestWave: () => 15, stars: () => 2 })
+        .stars
+    ).toBe(2);
     expect(levelCardStatus(level(), { ...none, isUnlocked: () => false }).kind).toBe('locked');
   });
 
   test('briefing says how to open a locked level', () => {
-    expect(describeLevelDetail(level(), true, 'Forest Path').body).toBe(
-      'LOCKED · CLEAR FOREST PATH TO OPEN'
+    expect(describeLevelDetail(level(), true, 'Forest Path').advice).toBe(
+      'Win Forest Path to open this sector.'
     );
-    expect(describeLevelDetail(level(), false).body).toContain('$600 · 60 LIVES · 15 WAVES');
+    const open = describeLevelDetail(level(), false);
+    expect(open.advice).toContain('Swarms');
+    expect(open.facts).toEqual([
+      ['Waves', '15'],
+      ['Cash', '$600'],
+      ['Survivors', '60'],
+    ]);
   });
 
   test('summary skips Endless', () => {
     const levels = [level(), level({ id: 'level8', totalWaves: undefined })];
     expect(
       campaignSummary(levels, { isCompleted: () => true, bestWave: () => 1, stars: () => 3 })
-    ).toBe('1/1 CLEARED  ·  ★ 3/3');
+    ).toEqual({ cleared: 1, total: 1, stars: 3, maxStars: 3 });
   });
 });
 

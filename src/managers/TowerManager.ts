@@ -1,3 +1,4 @@
+import { priceForCopy } from '../config/balanceConstants';
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import {
@@ -15,6 +16,7 @@ export class TowerManager {
   private towerData: Map<string, TowerStats>;
   /** Multiplier on build cost, e.g. 0.9 for a 10% camp discount. */
   private costMultiplier = 1;
+  private countOwned: (type: string) => number = () => 0;
 
   public constructor() {
     this.towerData = new Map<string, TowerStats>();
@@ -82,17 +84,22 @@ export class TowerManager {
     return calcUpgradeCostFromConstants(type, upgradeLevel);
   }
 
+  /** What the next tower of this type costs right now. */
   public getTowerCost(type: string): number {
     const baseStats = this.towerData.get(type);
     if (!baseStats) {
       return 0;
     }
-    return Math.floor(
-      debugMulFloor(baseStats.cost, DebugConstants.TOWER_COST_MULTIPLIER) * this.costMultiplier
-    );
+    const base = debugMulFloor(baseStats.cost, DebugConstants.TOWER_COST_MULTIPLIER);
+    return Math.floor(priceForCopy(base, this.countOwned(type)) * this.costMultiplier);
   }
 
-  /** Set by camp upgrades (Training Grounds). */
+  /** Lets prices follow how many of a type already stand on the map. */
+  public setOwnedCounter(count: (type: string) => number): void {
+    this.countOwned = count;
+  }
+
+  /** Set by the camp's Workshop. */
   public setCostMultiplier(multiplier: number): void {
     this.costMultiplier = Math.max(0, multiplier);
   }

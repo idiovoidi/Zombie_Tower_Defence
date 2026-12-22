@@ -10,11 +10,6 @@ interface Window {
   LogExporter?: any;
   // biome-ignore lint/suspicious/noExplicitAny: dev console helpers are loosely typed
   balanceTracking?: any;
-  waveBalance?: () => Promise<void>;
-  // biome-ignore lint/suspicious/noExplicitAny: dev console helpers are loosely typed
-  WaveBalancing?: any;
-  // biome-ignore lint/suspicious/noExplicitAny: dev console helpers are loosely typed
-  printWaveBalance?: any;
   performanceTest?: () => Promise<void>;
   // biome-ignore lint/suspicious/noExplicitAny: dev console helpers are loosely typed
   runBalancePerformanceTests?: any;

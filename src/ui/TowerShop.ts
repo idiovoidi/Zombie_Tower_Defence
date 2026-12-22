@@ -1,594 +1,261 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics, type Text } from 'pixi.js';
+import { sludgePoolStats } from '../config/balanceConstants';
+import { TOWER_COMBO_TEXT } from '../config/combos';
 import { GameConfig } from '../config/gameConfig';
-import { UI_DIMENSIONS } from '../config/visualConstants';
+import { getHotkeyForTowerType } from '../config/hotkeyConfig';
+import { TOWER_ORDER, towerInfo } from '../config/towerInfo';
+import { UI_COLORS } from '../config/uiTheme';
 import { TowerManager } from '../managers/TowerManager';
-import { TextureGenerator } from '../utils/textureGenerator';
+import { towerPortrait } from '../renderers/towers/TowerRenderer';
+import { towerArt } from '../renderers/towers/towerArt';
+import { gearIcon, speakerIcon, zombieIcon } from './theme/icons';
+import { cutRect, MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
-// Extended Container type for tower shop buttons
-interface TowerButton extends Container {
-  bgGraphics: Graphics;
-  frame: Graphics;
-  led: Graphics;
+const WIDTH = GameConfig.UI_SHOP_WIDTH;
+const PAD = 8;
+const ROW_W = WIDTH - PAD * 2;
+const ROW_H = 60;
+const ROW_GAP = 4;
+const ROWS_Y = 60;
+const CARD_Y = ROWS_Y + 7 * (ROW_H + ROW_GAP) + 4;
+const CARD_H = 142;
+/** Where the call-in buttons go (AbilityBar is added by the UI setup). */
+export const CALL_INS_Y = CARD_Y + CARD_H + 8;
+
+interface TowerRow extends Container {
+  paint: () => void;
   costText: Text;
+  hovered: boolean;
+  affordable: boolean;
 }
 
+/** The bits of the sound manager the header button needs. */
+export interface SoundToggle {
+  isMuted(): boolean;
+  toggleMute(): boolean;
+  onMuteChange(listener: (muted: boolean) => void): void;
+}
+
+/** What the card under the towers says while no tower is being looked at. */
+export interface ShopBriefing {
+  levelName: string;
+  /** "NORMAL, 12 WAVES" */
+  levelLine: string;
+  threat: string;
+  signature: string;
+}
+
+/** The column right of the map: level name, the seven towers and a card about the hovered one. */
 export class TowerShop extends UIComponent {
-  private towerButtons: Map<string, TowerButton> = new Map();
+  private readonly rows = new Map<string, TowerRow>();
+  private readonly card = new Container();
+  private readonly levelName = MetalUI.createText('', 21, UI_COLORS.TEXT, '700');
+  private readonly levelLine = MetalUI.createText('', 14, UI_COLORS.TEXT_DIM);
   private selectedTowerType: string | null = null;
-  private towerManager: TowerManager;
   private onTowerSelectCallback: ((type: string) => void) | null = null;
-  private lastAffordabilityMoney: number | null = null;
+  private money = Number.POSITIVE_INFINITY;
+  private briefing: ShopBriefing | null = null;
+  private cardShows = '';
 
-  constructor(towerManager: TowerManager = TowerManager.getInstance()) {
+  constructor(
+    private readonly towerManager: TowerManager = TowerManager.getInstance(),
+    private readonly sound: SoundToggle | null = null,
+    private readonly onSettings: (() => void) | null = null
+  ) {
     super();
-    this.towerManager = towerManager;
-    this.createShopUI();
+    this.cullableChildren = false;
+    this.addChild(MetalUI.createSidePlate(WIDTH, GameConfig.SCREEN_HEIGHT));
+    this.createHeader();
+    TOWER_ORDER.forEach((type, i) => {
+      const row = this.createRow(type);
+      row.position.set(PAD, ROWS_Y + i * (ROW_H + ROW_GAP));
+      this.rows.set(type, row);
+      this.addChild(row);
+    });
+    this.card.position.set(PAD, CARD_Y);
+    this.addChild(this.card);
+    this.refreshCard();
   }
 
-  public setTowerManager(towerManager: TowerManager): void {
-    this.towerManager = towerManager;
-  }
+  private createHeader(): void {
+    this.levelName.position.set(PAD + 4, 8);
+    this.levelLine.position.set(PAD + 4, 33);
+    this.addChild(this.levelName, this.levelLine);
 
-  private createShopUI(): void {
-    const shopWidth = 220;
-    const shopHeight = GameConfig.SCREEN_HEIGHT;
-
-    this.addSideRail(GameConfig.SCREEN_HEIGHT - GameConfig.UI_BOTTOM_BAR_HEIGHT);
-
-    // Main panel background - corrugated metal
-    const metalBg = TextureGenerator.createCorrugatedMetal(shopWidth, shopHeight);
-    this.addChild(metalBg);
-
-    // Inner panel - rusty metal plate
-    const innerBg = TextureGenerator.createRustyMetal(shopWidth - 20, shopHeight - 20);
-    innerBg.position.set(10, 10);
-    this.addChild(innerBg);
-
-    // Riveted border frame
-    const frame = new Graphics();
-    frame.rect(0, 0, shopWidth, shopHeight).stroke({ width: 3, color: 0x2a2a2a });
-    this.addChild(frame);
-
-    // Corner rivets
-    this.addRivets(frame, shopWidth, shopHeight);
-
-    // Title bar - weathered metal
-    const titleBg = new Graphics();
-    titleBg.rect(10, 10, shopWidth - 20, 40).fill(0x3a3a3a);
-    titleBg.rect(10, 10, shopWidth - 20, 40).stroke({ width: 2, color: 0x1a1a1a });
-    this.addChild(titleBg);
-
-    // Caution stripes on title bar edges
-    const cautionLeft = new Graphics();
-    cautionLeft.rect(10, 10, 8, 40).fill(0xffcc00);
-    this.addChild(cautionLeft);
-    const cautionRight = new Graphics();
-    cautionRight.rect(shopWidth - 18, 10, 8, 40).fill(0xffcc00);
-    this.addChild(cautionRight);
-
-    // Title text with apocalyptic styling
-    const title = new Text({
-      text: 'ARMORY',
-      style: {
-        fontFamily: 'Impact, Arial Black, sans-serif',
-        fontSize: 22,
-        fill: 0xff3333,
-        stroke: { color: 0x000000, width: 3 },
-        fontWeight: 'bold',
-        letterSpacing: 2,
-      },
-    });
-    title.anchor.set(0.5, 0.5);
-    title.position.set(shopWidth / 2, 25);
-    this.addChild(title);
-
-    // Subtitle
-    const subtitle = new Text({
-      text: 'DEFENSE SYSTEMS',
-      style: {
-        fontFamily: 'Arial',
-        fontSize: 9,
-        fill: 0xcccccc,
-        fontWeight: 'bold',
-        letterSpacing: 1,
-      },
-    });
-    subtitle.anchor.set(0.5, 0.5);
-    subtitle.position.set(shopWidth / 2, 42);
-    this.addChild(subtitle);
-
-    // Create tower buttons
-    const towerTypes = this.towerManager.getTowerTypes();
-    let yPos = 65;
-
-    for (const type of towerTypes) {
-      const button = this.createTowerButton(type, yPos);
-      this.towerButtons.set(type, button);
-      this.addChild(button);
-      yPos += 88;
+    let x = WIDTH - PAD - 32;
+    if (this.onSettings) {
+      const settings = MetalUI.createIconButton(32, gearIcon(), this.onSettings);
+      settings.label = 'settings-button';
+      settings.position.set(x, 13);
+      this.addChild(settings);
+      x -= 38;
     }
-
-    // Bottom warning label
-    const warning = new Text({
-      text: 'AUTHORIZED PERSONNEL ONLY',
-      style: {
-        fontFamily: 'Arial',
-        fontSize: 8,
-        fill: 0xffcc00,
-        fontWeight: 'bold',
-      },
-    });
-    warning.anchor.set(0.5, 0.5);
-    warning.position.set(shopWidth / 2, shopHeight - 15);
-    this.addChild(warning);
+    if (this.sound) {
+      const sound = this.sound;
+      const button = MetalUI.createIconButton(32, speakerIcon(!sound.isMuted()), () => {
+        sound.toggleMute();
+      });
+      button.label = 'sound-button';
+      button.position.set(x, 13);
+      this.addChild(button);
+      sound.onMuteChange(muted =>
+        button.setIcon(speakerIcon(!muted, muted ? UI_COLORS.TEXT_MUTED : UI_COLORS.TEXT))
+      );
+    }
   }
 
-  /**
-   * Metal rail filling the gap between the playfield (1024px) and the shop column,
-   * so the map is framed instead of ending in a black strip. Drawn left of the shop.
-   */
-  private addSideRail(height: number): void {
-    const railWidth =
-      GameConfig.SCREEN_WIDTH - GameConfig.UI_SHOP_WIDTH - UI_DIMENSIONS.PLAY_AREA_WIDTH;
-    if (railWidth <= 0) {
+  private createRow(type: string): TowerRow {
+    const { name, role } = towerInfo(type);
+    const color = towerArt(type).color;
+    const row = new Container() as TowerRow;
+    row.eventMode = 'static';
+    row.cursor = 'pointer';
+    row.hovered = false;
+    row.affordable = true;
+
+    const bg = new Graphics();
+    row.addChild(bg);
+    const portrait = towerPortrait(type, 1, 50);
+    portrait.position.set(34, 29);
+    row.addChild(portrait);
+
+    const nameText = MetalUI.createText(name.toUpperCase(), 19, UI_COLORS.TEXT, '700');
+    nameText.position.set(68, 8);
+    const roleText = MetalUI.createText(role, 14, UI_COLORS.TEXT_DIM, '400');
+    roleText.position.set(68, 33);
+    row.costText = MetalUI.createText('', 21, UI_COLORS.ACCENT, '700');
+    row.costText.anchor.set(1, 0);
+    row.costText.position.set(ROW_W - 10, 7);
+    const key = MetalUI.createText(getHotkeyForTowerType(type) ?? '', 14, UI_COLORS.TEXT_MUTED);
+    key.anchor.set(1, 0);
+    key.position.set(ROW_W - 10, 34);
+    row.addChild(nameText, roleText, row.costText, key);
+
+    row.paint = () => {
+      const selected = this.selectedTowerType === type;
+      bg.clear()
+        .poly(cutRect(0, 0, ROW_W, ROW_H, 8))
+        .fill(selected ? 0x4a3a1c : row.hovered ? UI_COLORS.RAISED_HOVER : UI_COLORS.RAISED)
+        .stroke({
+          width: selected ? 2.5 : 1.5,
+          color: selected ? UI_COLORS.ACCENT : row.hovered ? UI_COLORS.LINE_BRIGHT : UI_COLORS.LINE,
+        });
+      bg.rect(1, 12, 3, ROW_H - 22).fill(color);
+      row.alpha = row.affordable || selected ? 1 : 0.5;
+      row.costText.style.fill = row.affordable ? UI_COLORS.ACCENT : UI_COLORS.ALERT;
+    };
+    row.costText.text = `$${this.towerManager.getTowerCost(type)}`;
+    row.paint();
+
+    row.on('pointerover', () => {
+      row.hovered = true;
+      row.paint();
+      this.refreshCard();
+    });
+    row.on('pointerout', () => {
+      row.hovered = false;
+      row.paint();
+      this.refreshCard();
+    });
+    row.on('pointerdown', event => {
+      event.stopPropagation();
+      if (row.affordable) {
+        this.selectTower(type);
+      }
+    });
+    return row;
+  }
+
+  /** Level name on top, and what to look out for while no tower is being looked at. */
+  public setBriefing(briefing: ShopBriefing): void {
+    this.briefing = briefing;
+    this.levelName.text = briefing.levelName.toUpperCase();
+    // Long names (custom maps) shrink to fit beside the buttons
+    const room = WIDTH - PAD * 2 - 82;
+    this.levelName.scale.set(1);
+    this.levelName.scale.set(Math.min(1, room / Math.max(1, this.levelName.width)));
+    this.levelLine.text = briefing.levelLine;
+    this.cardShows = '';
+    this.refreshCard();
+  }
+
+  private refreshCard(): void {
+    let type = this.selectedTowerType;
+    for (const [rowType, row] of this.rows) {
+      if (row.hovered) {
+        type = rowType;
+      }
+    }
+    const key = type ? `${type}:${this.towerManager.getTowerCost(type)}` : 'briefing';
+    if (key === this.cardShows) {
       return;
     }
-
-    const rail = new Container();
-    rail.position.set(-railWidth, 0);
-
-    rail.addChild(TextureGenerator.createCorrugatedMetal(railWidth, height));
-
-    const edge = new Graphics();
-    // Dark inner shadow where the rail meets the map, hazard dashes along it
-    edge.rect(0, 0, 3, height).fill({ color: 0x000000, alpha: 0.55 });
-    for (let y = 0; y < height; y += 24) {
-      edge.rect(3, y, 5, 12).fill({ color: 0xffcc00, alpha: 0.85 });
-      edge.rect(3, y + 12, 5, 12).fill({ color: 0x1a1a1a, alpha: 0.9 });
+    this.cardShows = key;
+    for (const child of this.card.removeChildren()) {
+      child.destroy({ children: true });
     }
-    edge.rect(0, 0, railWidth, height).stroke({ width: 2, color: 0x2a2a2a });
-    rail.addChild(edge);
-
-    for (let y = 40; y < height - 20; y += 96) {
-      const rivet = new Graphics();
-      rivet.circle(0, 0, 4).fill(0x5a5a5a);
-      rivet.circle(0, 0, 3).fill(0x6a6a6a);
-      rivet.circle(-1, -1, 2).fill(0x8a8a8a);
-      rivet.position.set(railWidth / 2 + 3, y);
-      rail.addChild(rivet);
+    const bg = new Graphics();
+    bg.poly(cutRect(0, 0, ROW_W, CARD_H, 10))
+      .fill(UI_COLORS.INK)
+      .stroke({ width: 1.5, color: UI_COLORS.LINE });
+    this.card.addChild(bg);
+    if (type) {
+      this.fillTowerCard(type);
+    } else if (this.briefing) {
+      this.fillBriefingCard(this.briefing);
     }
-
-    this.addChild(rail);
   }
 
-  private addRivets(_container: Container, width: number, height: number): void {
-    const rivetPositions = [
-      [3, 3],
-      [width - 3, 3],
-      [3, height - 3],
-      [width - 3, height - 3],
-      [width / 2, 3],
-      [width / 2, height - 3],
-      [3, height / 2],
-      [width - 3, height / 2],
-    ];
-
-    rivetPositions.forEach(([x, y]) => {
-      const rivet = new Graphics();
-      rivet.circle(0, 0, 4).fill(0x5a5a5a);
-      rivet.circle(0, 0, 3).fill(0x6a6a6a);
-      rivet.circle(-1, -1, 2).fill(0x8a8a8a);
-      rivet.position.set(x, y);
-      this.addChild(rivet);
-    });
-  }
-
-  private createTowerButton(type: string, yPos: number): TowerButton {
-    const button = new Container() as TowerButton;
-    button.position.set(8, yPos);
-    button.eventMode = 'static';
-    button.cursor = 'pointer';
-
+  private fillTowerCard(type: string): void {
     const stats = this.towerManager.getTowerStats(type);
     if (!stats) {
-      return button;
+      return;
     }
-
-    // Button background - concrete texture
-    const concreteBg = TextureGenerator.createConcrete(184, 82);
-    concreteBg.alpha = 0.8;
-    button.addChild(concreteBg);
-
-    // Metal frame
-    const frame = new Graphics();
-    frame.rect(0, 0, 184, 82).stroke({ width: 2, color: 0x3a3a3a });
-    button.addChild(frame);
-
-    // Inner border
-    const innerBorder = new Graphics();
-    innerBorder.rect(2, 2, 180, 78).stroke({ width: 1, color: 0x5a5a5a });
-    button.addChild(innerBorder);
-
-    // Icon background plate - riveted metal
-    const iconPlate = new Graphics();
-    iconPlate.rect(6, 6, 50, 70).fill(0x4a4a4a);
-    iconPlate.rect(6, 6, 50, 70).stroke({ width: 1, color: 0x2a2a2a });
-    button.addChild(iconPlate);
-
-    // Icon plate rivets
-    [
-      [8, 8],
-      [54, 8],
-      [8, 74],
-      [54, 74],
-    ].forEach(([x, y]) => {
-      const rivet = new Graphics();
-      rivet.circle(x, y, 2).fill(0x6a6a6a);
-      button.addChild(rivet);
+    const cells: Array<[string, string]> =
+      type === GameConfig.TOWER_TYPES.SLUDGE
+        ? [
+            ['SLOWS', `${Math.round(sludgePoolStats(1).slow * 100)}%`],
+            ['REACH', `${stats.range}`],
+            ['DAMAGE', `${stats.damage}/s`],
+          ]
+        : [
+            ['DAMAGE', `${stats.damage}`],
+            ['REACH', `${stats.range}`],
+            ['SHOTS', `${stats.fireRate}/s`],
+          ];
+    cells.forEach(([label, value], i) => {
+      const x = 12 + i * 78;
+      const labelText = MetalUI.createText(label, 13, UI_COLORS.TEXT_MUTED);
+      labelText.position.set(x, 9);
+      const valueText = MetalUI.createText(value, 24, UI_COLORS.TEXT, '700');
+      valueText.position.set(x, 23);
+      this.card.addChild(labelText, valueText);
     });
-
-    // Tower icon
-    const icon = this.createTowerIcon(type);
-    icon.position.set(31, 41);
-    button.addChild(icon);
-
-    // Info panel background
-    const infoBg = new Graphics();
-    infoBg.rect(60, 6, 118, 70).fill({ color: 0x2a2a2a, alpha: 0.7 });
-    button.addChild(infoBg);
-
-    // Tower name with stencil font style
-    const name = new Text({
-      text: this.getTowerDisplayName(type).toUpperCase(),
-      style: {
-        fontFamily: 'Impact, Arial Black, sans-serif',
-        fontSize: 13,
-        fill: 0xffcc00,
-        stroke: { color: 0x000000, width: 2 },
-        fontWeight: 'bold',
-        letterSpacing: 1,
-      },
-    });
-    name.position.set(65, 10);
-    button.addChild(name);
-
-    // Cost display with dollar sign
-    const costLabel = new Text({
-      text: 'COST:',
-      style: {
-        fontFamily: 'Arial',
-        fontSize: 9,
-        fill: 0x888888,
-        fontWeight: 'bold',
-      },
-    });
-    costLabel.position.set(65, 30);
-    button.addChild(costLabel);
-
-    const cost = new Text({
-      text: `$${this.towerManager.getTowerCost(type)}`,
-      style: {
-        fontFamily: 'Courier New, monospace',
-        fontSize: 14,
-        fill: 0x00ff00,
-        fontWeight: 'bold',
-      },
-    });
-    cost.position.set(100, 27);
-    button.addChild(cost);
-
-    // Stats display
-    const dmgLabel = new Text({
-      text: `DMG: ${stats.damage}`,
-      style: {
-        fontFamily: 'Courier New, monospace',
-        fontSize: 10,
-        fill: 0xff6666,
-      },
-    });
-    dmgLabel.position.set(65, 48);
-    button.addChild(dmgLabel);
-
-    const rngLabel = new Text({
-      text: `RNG: ${stats.range}`,
-      style: {
-        fontFamily: 'Courier New, monospace',
-        fontSize: 10,
-        fill: 0x66ccff,
-      },
-    });
-    rngLabel.position.set(65, 62);
-    button.addChild(rngLabel);
-
-    // Hotkey indicator (dynamically imported to avoid circular dependencies)
-    import('../config/hotkeyConfig').then(({ getHotkeyForTowerType, formatHotkey }) => {
-      const hotkey = getHotkeyForTowerType(type);
-      if (hotkey) {
-        // Hotkey background badge
-        const hotkeyBg = new Graphics();
-        hotkeyBg.roundRect(140, 48, 32, 24, 4).fill({ color: 0x1a1a1a, alpha: 0.9 });
-        hotkeyBg.roundRect(140, 48, 32, 24, 4).stroke({ width: 1, color: 0xffcc00 });
-        button.addChild(hotkeyBg);
-
-        // Hotkey text
-        const hotkeyText = new Text({
-          text: formatHotkey(hotkey.key),
-          style: {
-            fontFamily: 'Arial',
-            fontSize: 16,
-            fill: 0xffcc00,
-            fontWeight: 'bold',
-          },
-        });
-        hotkeyText.anchor.set(0.5, 0.5);
-        hotkeyText.position.set(156, 60);
-        button.addChild(hotkeyText);
-      }
-    });
-
-    // Status indicator LED
-    const led = new Graphics();
-    led.circle(170, 15, 4).fill(0x00ff00);
-    led.circle(170, 15, 3).fill(0x00ff00);
-    led.alpha = 0.5;
-    button.addChild(led);
-
-    // Store references for hover effects and affordability updates
-    (button as TowerButton).bgGraphics = concreteBg;
-    (button as TowerButton).frame = frame;
-    (button as TowerButton).led = led;
-    (button as TowerButton).costText = cost;
-
-    // Hover effects
-    button.on('pointerover', () => {
-      frame.clear();
-      frame.rect(0, 0, 184, 82).stroke({ width: 3, color: 0xffcc00 });
-      led.alpha = 1.0;
-      concreteBg.alpha = 1.0;
-    });
-
-    button.on('pointerout', () => {
-      if (this.selectedTowerType !== type) {
-        frame.clear();
-        frame.rect(0, 0, 184, 82).stroke({ width: 2, color: 0x3a3a3a });
-        led.alpha = 0.5;
-        concreteBg.alpha = 0.8;
-      }
-    });
-
-    button.on('pointerdown', event => {
-      event.stopPropagation();
-      this.selectTower(type);
-    });
-
-    return button;
+    const line = new Graphics();
+    line.rect(12, 60, ROW_W - 24, 1).fill(UI_COLORS.LINE);
+    this.card.addChild(line);
+    const head = MetalUI.createText('WORKS WITH', 13, UI_COLORS.ACCENT, '700');
+    head.position.set(12, 69);
+    const combo = MetalUI.createText(
+      TOWER_COMBO_TEXT[type] ?? '',
+      17,
+      UI_COLORS.TEXT,
+      '600',
+      ROW_W - 24
+    );
+    combo.position.set(12, 86);
+    this.card.addChild(head, combo);
   }
 
-  private createTowerIcon(type: string): Graphics {
-    const icon = new Graphics();
-    const scale = 0.5; // Scale down to fit in icon plate
-
-    switch (type) {
-      case GameConfig.TOWER_TYPES.MACHINE_GUN: {
-        // Level 1 Machine Gun - Wooden barricade
-        const mgBaseSize = 15;
-        icon
-          .rect(-mgBaseSize * scale, -5 * scale, mgBaseSize * 2 * scale, 25 * scale)
-          .fill(0x8b7355);
-        icon.stroke({ width: 1, color: 0x654321 });
-        // Wood planks
-        for (let i = -mgBaseSize; i < mgBaseSize; i += 6) {
-          icon
-            .moveTo(i * scale, -5 * scale)
-            .lineTo(i * scale, 20 * scale)
-            .stroke({ width: 1, color: 0x654321, alpha: 0.3 });
-        }
-        // Sandbags
-        icon.roundRect(-12 * scale, 12 * scale, 10 * scale, 6 * scale, 2 * scale).fill(0x8b7355);
-        icon.roundRect(2 * scale, 12 * scale, 10 * scale, 6 * scale, 2 * scale).fill(0x8b7355);
-        // Little man
-        icon.rect(-3 * scale, -13 * scale, 6 * scale, 8 * scale).fill(0x654321);
-        icon.rect(-4 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(2 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(-1 * scale, -10 * scale, 2 * scale, 8 * scale).fill(0x2f4f4f);
-        icon.circle(0, -18 * scale, 5 * scale).fill(0xffdbac);
-        icon.rect(-5 * scale, -21 * scale, 10 * scale, 2 * scale).fill(0x8b0000); // Bandana
-        break;
-      }
-
-      case GameConfig.TOWER_TYPES.SNIPER: {
-        // Level 1 Sniper - Wooden platform
-        const sniperHeight = 30;
-        icon.rect(-12 * scale, -10 * scale, 24 * scale, sniperHeight * scale).fill(0x8b7355);
-        icon.stroke({ width: 1, color: 0x654321 });
-        // Wood planks
-        for (let y = -10; y < sniperHeight - 10; y += 5) {
-          icon
-            .moveTo(-12 * scale, y * scale)
-            .lineTo(12 * scale, y * scale)
-            .stroke({ width: 1, color: 0x654321, alpha: 0.3 });
-        }
-        // Wooden roof
-        icon
-          .moveTo(-12 * scale, -10 * scale)
-          .lineTo(0, -18 * scale)
-          .lineTo(12 * scale, -10 * scale)
-          .fill(0x654321);
-        // Window
-        icon.rect(-6 * scale, -5 * scale, 12 * scale, 6 * scale).fill(0x4a4a4a);
-        // Little man
-        icon.rect(-3 * scale, -15 * scale, 6 * scale, 8 * scale).fill(0x654321);
-        icon.rect(-4 * scale, -13 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(2 * scale, -13 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(-1 * scale, -12 * scale, 2 * scale, 12 * scale).fill(0x1a1a1a);
-        icon.circle(0, -20 * scale, 5 * scale).fill(0xffdbac);
-        icon.circle(0, -23 * scale, 6 * scale).fill(0x654321); // Boonie hat
-        break;
-      }
-
-      case GameConfig.TOWER_TYPES.SHOTGUN: {
-        // Level 1 Shotgun - Sandbag wall
-        const shotgunWidth = 36;
-        icon
-          .roundRect(
-            (-shotgunWidth / 2) * scale,
-            -8 * scale,
-            shotgunWidth * scale,
-            28 * scale,
-            8 * scale
-          )
-          .fill(0x8b7355);
-        icon.stroke({ width: 1, color: 0x654321 });
-        // Sandbag texture
-        for (let x = -shotgunWidth / 2 + 5; x < shotgunWidth / 2; x += 8) {
-          icon
-            .roundRect(x * scale, -5 * scale, 7 * scale, 10 * scale, 2 * scale)
-            .fill({ color: 0x654321, alpha: 0.3 });
-          icon
-            .roundRect(x * scale, 5 * scale, 7 * scale, 10 * scale, 2 * scale)
-            .fill({ color: 0x654321, alpha: 0.3 });
-        }
-        // Firing gap
-        icon.rect(-8 * scale, 0, 16 * scale, 6 * scale).fill(0x4a4a4a);
-        // Little man
-        icon.rect(-3 * scale, -11 * scale, 6 * scale, 8 * scale).fill(0x654321);
-        icon.rect(-4 * scale, -9 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(2 * scale, -9 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(-3 * scale, -8 * scale, 2 * scale, 8 * scale).fill(0xa0522d);
-        icon.rect(1 * scale, -8 * scale, 2 * scale, 8 * scale).fill(0xa0522d);
-        icon.circle(0, -16 * scale, 5 * scale).fill(0xffdbac);
-        icon.rect(-5 * scale, -19 * scale, 10 * scale, 3 * scale).fill(0x654321); // Cap
-        break;
-      }
-
-      case GameConfig.TOWER_TYPES.FLAME: {
-        // Level 1 Flame - Barrel platform
-        const flameSize = 18;
-        icon.circle(0, 5 * scale, flameSize * scale).fill(0x8b4513);
-        icon.stroke({ width: 1, color: 0x654321 });
-        // Oil barrels
-        icon.rect(-8 * scale, -5 * scale, 6 * scale, 12 * scale).fill(0x4a4a4a);
-        icon.rect(2 * scale, -5 * scale, 6 * scale, 12 * scale).fill(0x4a4a4a);
-        // Barrel bands
-        icon.rect(-8 * scale, -2 * scale, 6 * scale, 2 * scale).fill(0x5a5a5a);
-        icon.rect(2 * scale, -2 * scale, 6 * scale, 2 * scale).fill(0x5a5a5a);
-        // Warning paint
-        icon.circle(-5 * scale, 0, 3 * scale).fill({ color: 0xff4500, alpha: 0.7 });
-        icon.circle(5 * scale, 0, 3 * scale).fill({ color: 0xff4500, alpha: 0.7 });
-        // Little man
-        icon.rect(-3 * scale, -13 * scale, 6 * scale, 8 * scale).fill(0x654321);
-        icon.rect(-4 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(2 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(-1.5 * scale, -10 * scale, 3 * scale, 8 * scale).fill(0xff0000);
-        icon.rect(-1 * scale, -11 * scale, 2 * scale, 6 * scale).fill(0x8b0000);
-        icon.circle(0, -18 * scale, 5 * scale).fill(0xffdbac);
-        icon.rect(-4 * scale, -19 * scale, 8 * scale, 2 * scale).fill(0x1a1a1a); // Goggles
-        break;
-      }
-
-      case GameConfig.TOWER_TYPES.TESLA: {
-        // Level 1 Tesla - Scavenged tech
-        const teslaWidth = 32;
-        icon
-          .rect((-teslaWidth / 2) * scale, -5 * scale, teslaWidth * scale, 25 * scale)
-          .fill(0x5a5a5a);
-        icon.stroke({ width: 1, color: 0x3a3a3a });
-        // Exposed wiring
-        icon
-          .moveTo((-teslaWidth / 2) * scale + 5 * scale, 0)
-          .lineTo((teslaWidth / 2) * scale - 5 * scale, 0)
-          .stroke({ width: 1, color: 0x00ced1 });
-        icon
-          .moveTo((-teslaWidth / 2) * scale + 5 * scale, 10 * scale)
-          .lineTo((teslaWidth / 2) * scale - 5 * scale, 10 * scale)
-          .stroke({ width: 1, color: 0x00ced1 });
-        // Makeshift panels
-        icon.rect(-12 * scale, 2 * scale, 8 * scale, 6 * scale).fill(0x4a4a4a);
-        icon.rect(4 * scale, 2 * scale, 8 * scale, 6 * scale).fill(0x4a4a4a);
-        // Basic indicators
-        icon.circle(-8 * scale, 5 * scale, 2 * scale).fill(0x00ffff);
-        icon.circle(8 * scale, 5 * scale, 2 * scale).fill(0x00ffff);
-        // Little man
-        icon.rect(-3 * scale, -13 * scale, 6 * scale, 8 * scale).fill(0x4a4a4a);
-        icon.rect(-4 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(2 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.circle(0, -10 * scale, 3 * scale).fill(0x7fffd4);
-        icon.rect(-2 * scale, -10 * scale, 4 * scale, 7 * scale).fill(0x00bfff);
-        icon.circle(0, -18 * scale, 5 * scale).fill(0xffdbac);
-        icon.rect(-4 * scale, -19 * scale, 8 * scale, 2 * scale).fill(0x4a4a4a); // Goggles
-        break;
-      }
-
-      case GameConfig.TOWER_TYPES.GRENADE: {
-        // Level 1 Grenade - Makeshift launcher
-        const grenadeWidth = 20;
-        icon
-          .rect(-grenadeWidth * scale, -5 * scale, grenadeWidth * 2 * scale, 25 * scale)
-          .fill(0x6b8e23);
-        icon.stroke({ width: 1, color: 0x556b2f });
-        // Ammo crates
-        icon.rect(-12 * scale, 2 * scale, 10 * scale, 8 * scale).fill(0x8b7355);
-        icon.rect(2 * scale, 2 * scale, 10 * scale, 8 * scale).fill(0x8b7355);
-        // Grenade symbols
-        icon.circle(-7 * scale, 6 * scale, 2 * scale).fill(0x2f4f2f);
-        icon.circle(7 * scale, 6 * scale, 2 * scale).fill(0x2f4f2f);
-        // Little man
-        icon.rect(-3 * scale, -13 * scale, 6 * scale, 8 * scale).fill(0x6b8e23);
-        icon.rect(-4 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(2 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(-2 * scale, -10 * scale, 4 * scale, 8 * scale).fill(0x556b2f);
-        icon.circle(0, -18 * scale, 5 * scale).fill(0xffdbac);
-        icon.rect(-5 * scale, -21 * scale, 10 * scale, 3 * scale).fill(0x6b8e23); // Helmet
-        break;
-      }
-
-      case GameConfig.TOWER_TYPES.SLUDGE: {
-        // Level 1 Sludge - Toxic barrel platform
-        const sludgeWidth = 18;
-        icon
-          .rect(-sludgeWidth * scale, -5 * scale, sludgeWidth * 2 * scale, 25 * scale)
-          .fill(0x3b2f4a);
-        icon.stroke({ width: 1, color: 0x2a2038 });
-        // Toxic barrels
-        icon.rect(-10 * scale, 0 * scale, 8 * scale, 12 * scale).fill(0x228b22);
-        icon.rect(2 * scale, 0 * scale, 8 * scale, 12 * scale).fill(0x228b22);
-        // Toxic symbols
-        icon.circle(-6 * scale, 6 * scale, 2 * scale).fill({ color: 0x00ff00, alpha: 0.7 });
-        icon.circle(6 * scale, 6 * scale, 2 * scale).fill({ color: 0x00ff00, alpha: 0.7 });
-        // Little man with gas mask
-        icon.rect(-3 * scale, -13 * scale, 6 * scale, 8 * scale).fill(0x654321);
-        icon.rect(-4 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(2 * scale, -11 * scale, 2 * scale, 4 * scale).fill(0xffdbac);
-        icon.rect(-2 * scale, -10 * scale, 4 * scale, 10 * scale).fill(0x228b22);
-        icon.circle(0, -18 * scale, 5 * scale).fill(0xffdbac);
-        icon.circle(0, -18 * scale, 4 * scale).fill(0x4a4a4a); // Gas mask
-        break;
-      }
-    }
-
-    return icon;
-  }
-
-  private getTowerDisplayName(type: string): string {
-    switch (type) {
-      case GameConfig.TOWER_TYPES.MACHINE_GUN:
-        return 'Machine Gun';
-      case GameConfig.TOWER_TYPES.SNIPER:
-        return 'Sniper';
-      case GameConfig.TOWER_TYPES.SHOTGUN:
-        return 'Shotgun';
-      case GameConfig.TOWER_TYPES.FLAME:
-        return 'Flame';
-      case GameConfig.TOWER_TYPES.TESLA:
-        return 'Tesla';
-      case GameConfig.TOWER_TYPES.GRENADE:
-        return 'Grenade';
-      case GameConfig.TOWER_TYPES.SLUDGE:
-        return 'Sludge';
-      default:
-        return type;
-    }
+  private fillBriefingCard(briefing: ShopBriefing): void {
+    const head = MetalUI.createText('WATCH OUT FOR', 13, UI_COLORS.ALERT, '700');
+    head.position.set(12, 10);
+    const face = zombieIcon(briefing.signature);
+    face.position.set(ROW_W - 28, 28);
+    const text = MetalUI.createText(briefing.threat, 18, UI_COLORS.TEXT, '600', ROW_W - 64);
+    text.position.set(12, 29);
+    this.card.addChild(head, face, text);
   }
 
   public setTowerSelectCallback(callback: (type: string) => void): void {
@@ -600,108 +267,46 @@ export class TowerShop extends UIComponent {
   }
 
   public clearSelection(): void {
-    if (this.selectedTowerType) {
-      const button = this.towerButtons.get(this.selectedTowerType);
-      if (button) {
-        const frame = button.getChildAt(1) as Graphics;
-        const led = button.led;
-        const bgGraphics = button.bgGraphics;
-        frame.clear();
-        frame.rect(0, 0, 184, 82).stroke({ width: 2, color: 0x3a3a3a });
-        led.alpha = 0.5;
-        bgGraphics.alpha = 0.8;
-      }
+    const type = this.selectedTowerType;
+    if (type) {
       this.selectedTowerType = null;
+      this.rows.get(type)?.paint();
+      this.refreshCard();
     }
   }
 
-  /**
-   * Select a tower type programmatically (e.g., via hotkey)
-   * @param type Tower type to select
-   */
+  /** Pick a tower to build (a click here or its number key). */
   public selectTower(type: string): void {
-    // Clear previous selection
     this.clearSelection();
-
-    // Select new tower
-    const button = this.towerButtons.get(type);
-    if (button) {
+    const row = this.rows.get(type);
+    if (row) {
       this.selectedTowerType = type;
-
-      // Update button visuals
-      const frame = button.getChildAt(1) as Graphics;
-      const led = button.led;
-      const bgGraphics = button.bgGraphics;
-
-      frame.clear();
-      frame.rect(0, 0, 184, 82).stroke({ width: 3, color: 0x00ff00 });
-      led.alpha = 1;
-      bgGraphics.alpha = 1;
-
-      // Trigger callback
-      if (this.onTowerSelectCallback) {
-        this.onTowerSelectCallback(type);
-      }
+      row.paint();
+      this.refreshCard();
+      this.onTowerSelectCallback?.(type);
     }
   }
 
   public update(_deltaTime: number): void {
-    // Update logic if needed
+    // Event driven
   }
 
-  /** Re-read tower prices (camp discount) and redraw the shop. */
+  /** Prices move with every tower built or sold and with the camp's workshop. */
   public refreshCosts(): void {
-    const money = this.lastAffordabilityMoney;
-    this.lastAffordabilityMoney = null;
-    if (money !== null) {
-      this.updateAffordability(money);
+    for (const [type, row] of this.rows) {
+      const cost = this.towerManager.getTowerCost(type);
+      row.costText.text = `$${cost}`;
+      row.affordable = this.money >= cost;
+      row.cursor = row.affordable ? 'pointer' : 'not-allowed';
+      row.paint();
     }
+    this.refreshCard();
   }
 
-  // Update button affordability based on current money
   public updateAffordability(currentMoney: number): void {
-    if (this.lastAffordabilityMoney === currentMoney) {
-      return;
+    if (this.money !== currentMoney) {
+      this.money = currentMoney;
+      this.refreshCosts();
     }
-    this.lastAffordabilityMoney = currentMoney;
-
-    this.towerButtons.forEach((button, type) => {
-      const stats = this.towerManager.getTowerStats(type);
-      if (!stats) {
-        return;
-      }
-
-      const cost = this.towerManager.getTowerCost(type);
-      const canAfford = currentMoney >= cost;
-      const led = button.led;
-      const costText = button.costText;
-      if (costText) {
-        costText.text = `$${cost}`;
-      }
-
-      if (canAfford) {
-        // Can afford - normal appearance
-        button.alpha = 1.0;
-        button.eventMode = 'static';
-        button.cursor = 'pointer';
-        if (led) {
-          led.tint = 0x00ff00; // Green LED
-        }
-        if (costText) {
-          costText.style.fill = 0x00ff00; // Green cost
-        }
-      } else {
-        // Cannot afford - grayed out
-        button.alpha = 0.6;
-        button.eventMode = 'none';
-        button.cursor = 'not-allowed';
-        if (led) {
-          led.tint = 0xff0000; // Red LED
-        }
-        if (costText) {
-          costText.style.fill = 0xff0000; // Red cost
-        }
-      }
-    });
   }
 }

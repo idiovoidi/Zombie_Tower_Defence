@@ -169,6 +169,14 @@ export class CombatRenderer {
     );
 
     this.eventSubscriptions.push(
+      eventBus.on(GameEvents.COMBO, data => {
+        if (this.enabled) {
+          this.effectManager?.spawnComboLabel(data.x, data.y, data.kind);
+        }
+      })
+    );
+
+    this.eventSubscriptions.push(
       eventBus.on(GameEvents.GIB_DEATH, data => {
         if (this.enabled) {
           this.onGibDeath(data);

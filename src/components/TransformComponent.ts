@@ -34,17 +34,4 @@ export class TransformComponent extends Component {
     this.position.x = x;
     this.position.y = y;
   }
-
-  public setVelocity(x: number, y: number): void {
-    this.velocity.x = x;
-    this.velocity.y = y;
-  }
-
-  public setRotation(rotation: number): void {
-    this.rotation = rotation;
-  }
-
-  public setScale(scale: number): void {
-    this.scale = scale;
-  }
 }

@@ -1,4 +1,6 @@
 import { BalanceConstants } from '../config/balanceConstants';
+import { CLOAK } from '../config/combos';
+import { dealTowerDamage } from '../objects/dealDamage';
 import type { Tower } from '../objects/Tower';
 import type { Zombie } from '../objects/Zombie';
 import type { ZombieSpatialQuery } from '../types/zombieSpatialQuery';
@@ -10,44 +12,25 @@ import type { ProjectileManager } from './ProjectileManager';
 /** Upper bound on shots one tower fires in a single update (long frames at high speed). */
 const MAX_SHOTS_PER_UPDATE = 6;
 
+/** Alive, on the field and, for a hidden Stalker, close enough to be spotted. */
+function canAimAt(zombie: Zombie, x: number, y: number): boolean {
+  if (zombie.parent === null || zombie.getIsDying()) {
+    return false;
+  }
+  if (!zombie.isCloaked()) {
+    return true;
+  }
+  const dx = zombie.position.x - x;
+  const dy = zombie.position.y - y;
+  return dx * dx + dy * dy <= CLOAK.SPOT_RANGE ** 2;
+}
+
 export class TowerCombatManager implements ZombieSpatialQuery {
   private towers: Tower[] = [];
   private zombies: Zombie[] = [];
   private projectileManager: ProjectileManager | null = null;
   private zombieGrid: SpatialGrid<Zombie & { [key: string]: unknown }>;
   private eventBus: EventBus;
-
-  /**
-   * Apply damage to a zombie, emit DAMAGE_DEALT event, and return whether it was killed.
-   * `source` is where the hit came from (the tower, or the previous zombie in an arc chain), so
-   * the death animation knows its killer and direction.
-   */
-  private applyDamageToZombie(
-    zombie: Zombie,
-    tower: Tower,
-    damage: number,
-    source: { x: number; y: number } = tower.position
-  ): boolean {
-    const modifier = zombie.getDamageModifier(tower.getType());
-    const modifiedDamage = damage * modifier;
-    const healthBefore = zombie.getHealth();
-    zombie.takeDamage(modifiedDamage, tower.getType(), source.x, source.y);
-    const healthAfter = zombie.getHealth();
-    const actualDamage = healthBefore - healthAfter;
-    const killed = healthAfter <= 0;
-    const overkill = killed ? Math.abs(healthAfter) : 0;
-
-    this.eventBus.emit(GameEvents.DAMAGE_DEALT, {
-      damage: actualDamage,
-      towerType: tower.getType(),
-      killed,
-      overkill,
-      zombieX: zombie.position.x,
-      zombieY: zombie.position.y,
-    });
-
-    return killed;
-  }
 
   constructor(worldWidth = 1024, worldHeight = 768, eventBus: EventBus = EventBus.getInstance()) {
     this.zombieGrid = new SpatialGrid<Zombie & { [key: string]: unknown }>(
@@ -203,11 +186,8 @@ export class TowerCombatManager implements ZombieSpatialQuery {
 
     // Use spatial grid to query only nearby zombies (O(k) instead of O(n))
     // This reduces from checking ALL zombies to only zombies in nearby grid cells
-    const closest = this.zombieGrid.queryClosest(
-      towerPos.x,
-      towerPos.y,
-      range,
-      zombie => zombie.parent !== null && !zombie.getIsDying() // Filter out destroyed and dying zombies
+    const closest = this.zombieGrid.queryClosest(towerPos.x, towerPos.y, range, zombie =>
+      canAimAt(zombie, towerPos.x, towerPos.y)
     );
 
     return closest;
@@ -223,6 +203,9 @@ export class TowerCombatManager implements ZombieSpatialQuery {
     let best: Zombie | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
     for (const zombie of this.queryZombiesInRadius(x, y, range)) {
+      if (!canAimAt(zombie, x, y)) {
+        continue;
+      }
       const score = mode === 'first' ? -zombie.getRemainingPathDistance() : zombie.getHealth();
       if (score > bestScore) {
         bestScore = score;
@@ -486,7 +469,10 @@ export class TowerCombatManager implements ZombieSpatialQuery {
 
     // Chain through multiple targets
     for (let jump = 0; jump < maxJumps && currentTarget; jump++) {
-      this.applyDamageToZombie(currentTarget, tower, currentDamage, currentSource);
+      dealTowerDamage(currentTarget, tower.getType(), currentDamage, currentSource, {
+        eventBus: this.eventBus,
+        zombiesNear: (x, y, radius) => this.queryZombiesInRadiusWithDistance(x, y, radius),
+      });
 
       // Mark this zombie as hit
       hitZombies.add(currentTarget);

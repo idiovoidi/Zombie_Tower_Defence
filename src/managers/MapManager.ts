@@ -1,3 +1,4 @@
+import type { Waypoint } from '../path/pathGraph';
 import {
   ensurePathGraph,
   getEndWaypoint,
@@ -8,7 +9,6 @@ import {
   pathGraphToSegments,
   resolveRandomPath,
 } from '../path/pathGraph';
-import { PathfindingManager, type Waypoint } from './PathfindingManager';
 
 export interface MapData {
   name: string;
@@ -181,12 +181,10 @@ function createTwinForksMap(): MapData {
 export class MapManager {
   private maps: Map<string, MapData>;
   private currentMap: string;
-  private pathfindingManager: PathfindingManager;
 
   constructor() {
     this.maps = new Map<string, MapData>();
     this.currentMap = 'forked';
-    this.pathfindingManager = new PathfindingManager();
     this.initializeMaps();
   }
 
@@ -224,8 +222,8 @@ export class MapManager {
       'city',
       withLinearGraph('city', 1024, 768, [
         { x: 50, y: 200 },
-        { x: 150, y: 200 },
-        { x: 150, y: 100 },
+        { x: 200, y: 200 },
+        { x: 200, y: 100 },
         { x: 400, y: 100 },
         { x: 400, y: 400 },
         { x: 700, y: 400 },
@@ -254,8 +252,8 @@ export class MapManager {
       'swamp',
       withLinearGraph('swamp', 1024, 768, [
         { x: 50, y: 384 },
-        { x: 150, y: 384 },
-        { x: 150, y: 150 },
+        { x: 200, y: 384 },
+        { x: 200, y: 150 },
         { x: 350, y: 150 },
         { x: 350, y: 618 },
         { x: 550, y: 618 },
@@ -270,8 +268,8 @@ export class MapManager {
       'laboratory',
       withLinearGraph('laboratory', 1024, 768, [
         { x: 50, y: 100 },
-        { x: 150, y: 100 },
-        { x: 150, y: 650 },
+        { x: 200, y: 100 },
+        { x: 200, y: 650 },
         { x: 400, y: 650 },
         { x: 400, y: 200 },
         { x: 650, y: 200 },
@@ -427,10 +425,6 @@ export class MapManager {
     return Array.from(this.maps.keys());
   }
 
-  public getPathfindingManager(): PathfindingManager {
-    return this.pathfindingManager;
-  }
-
   public getSpawnPoint(): Waypoint | null {
     const graph = this.getPathGraph();
     if (graph) {
@@ -438,19 +432,5 @@ export class MapManager {
     }
     const waypoints = this.getCurrentMapWaypoints();
     return waypoints.length > 0 ? waypoints[0] : null;
-  }
-
-  public getEndPoint(): Waypoint | null {
-    const graph = this.getPathGraph();
-    if (graph) {
-      return getEndWaypoint(graph);
-    }
-    const waypoints = this.getCurrentMapWaypoints();
-    return waypoints.length > 0 ? waypoints[waypoints.length - 1] : null;
-  }
-
-  /** Legacy: primary polyline waypoints (not a random branch). */
-  public getWaypoints(): Waypoint[] {
-    return this.getCurrentMapWaypoints();
   }
 }

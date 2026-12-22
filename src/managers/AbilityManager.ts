@@ -43,6 +43,9 @@ export interface AbilityDeps {
   towers(): AbilityTower[];
   /** Run's current zombie toughness (1 on wave 1). */
   toughness(): number;
+  /** Camp discounts (1 = full price / full wait). */
+  costMultiplier?(): number;
+  cooldownMultiplier?(): number;
   visuals?: AbilityVisuals;
   onUsed?(id: AbilityId, cost: number): void;
 }
@@ -96,7 +99,8 @@ export class AbilityManager {
 
   public getCost(id: AbilityId): number {
     const def = ABILITIES[id];
-    return def.baseCost + def.costStep * this.uses[id];
+    const full = def.baseCost + def.costStep * this.uses[id];
+    return Math.round((full * (this.deps.costMultiplier?.() ?? 1)) / 5) * 5;
   }
 
   public getCooldownLeft(id: AbilityId): number {
@@ -105,7 +109,11 @@ export class AbilityManager {
 
   /** 0..1 share of the cooldown still to run (for the button's dark overlay). */
   public getCooldownFraction(id: AbilityId): number {
-    return Math.min(1, this.cooldownLeft[id] / ABILITIES[id].cooldownMs);
+    return Math.min(1, this.cooldownLeft[id] / this.fullCooldown(id));
+  }
+
+  private fullCooldown(id: AbilityId): number {
+    return ABILITIES[id].cooldownMs * (this.deps.cooldownMultiplier?.() ?? 1);
   }
 
   public whyUnavailable(id: AbilityId): AbilityUnavailable {
@@ -188,7 +196,7 @@ export class AbilityManager {
       return false;
     }
     this.uses[id]++;
-    this.cooldownLeft[id] = ABILITIES[id].cooldownMs;
+    this.cooldownLeft[id] = this.fullCooldown(id);
 
     if (id === 'airstrike') {
       this.callAirstrike(x, y);
@@ -281,10 +289,6 @@ export class AbilityManager {
       }
     }
     this.slowed = stillSlowed;
-  }
-
-  public getActiveBarricades(): number {
-    return this.zones.length;
   }
 
   private notify(): void {

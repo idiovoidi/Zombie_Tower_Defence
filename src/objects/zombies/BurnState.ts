@@ -6,7 +6,7 @@
 export class BurnState {
   public static readonly IGNITE_MS = 1000;
   public static readonly BURN_MS = 3000;
-  public static readonly DAMAGE_PER_SECOND = 15; // ~45 over 3s
+  public static readonly DAMAGE_PER_SECOND = 30; // ~90 over 3s
 
   private exposureMs = 0;
   private remainingMs = 0;
@@ -47,6 +47,14 @@ export class BurnState {
       return true;
     }
     return false;
+  }
+
+  /** Start burning at once. Returns true if it wasn't burning already. */
+  public ignite(): boolean {
+    const fresh = !this.burning;
+    this.burning = true;
+    this.remainingMs = BurnState.BURN_MS;
+    return fresh;
   }
 
   /** Damage to apply for a frame of deltaTime ms while burning. */

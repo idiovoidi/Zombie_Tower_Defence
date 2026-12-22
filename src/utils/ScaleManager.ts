@@ -57,24 +57,6 @@ export class ScaleManager {
     };
   }
 
-  // Getters for current values
-  public getScale(): number {
-    return this.scale;
-  }
-
-  public getOffset(): { x: number; y: number } {
-    return { x: this.offsetX, y: this.offsetY };
-  }
-
-  public getGameBounds(): { x: number; y: number; width: number; height: number } {
-    return {
-      x: this.offsetX,
-      y: this.offsetY,
-      width: this.baseWidth * this.scale,
-      height: this.baseHeight * this.scale,
-    };
-  }
-
   public getDebugInfo(): string {
     return `Scale: ${this.scale.toFixed(2)}, Offset: (${this.offsetX.toFixed(1)}, ${this.offsetY.toFixed(1)})`;
   }

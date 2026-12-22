@@ -99,18 +99,6 @@ export class AIPlayerManager {
     return this.enabled;
   }
 
-  public getLastLogTime(): number {
-    return this.lastLogTime;
-  }
-
-  public getLastState(): string {
-    return this.lastState;
-  }
-
-  public getCurrentWaveDecisions(): number {
-    return this.currentWaveDecisions;
-  }
-
   public resetWaveDecisions(): void {
     this.currentWaveDecisions = 0;
   }

@@ -1,6 +1,7 @@
-import type { Application, Container } from 'pixi.js';
+import type { Application } from 'pixi.js';
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
+import { levelThreat } from '../config/levelThemes';
 import { UI_DIMENSIONS } from '../config/visualConstants';
 import { customMapStore, syncCustomMapsToManagers } from '../customMaps';
 import { type CustomMapDocument, customLevelId, customMapKey } from '../customMaps/types';
@@ -9,7 +10,7 @@ import type { TimeControlManager } from '../managers/TimeControlManager';
 import { TipsManager } from '../managers/TipsManager';
 import { AbilityBar } from '../ui/AbilityBar';
 import { BottomBar } from '../ui/BottomBar';
-import { CampUpgradePanel } from '../ui/CampUpgradePanel';
+import { CampScreen } from '../ui/CampScreen';
 import { DebugInfoPanel } from '../ui/DebugInfoPanel';
 import { DebugTestUIManager } from '../ui/DebugTestUIManager';
 import { GameOverScreen } from '../ui/GameOverScreen';
@@ -18,21 +19,19 @@ import { MainMenu } from '../ui/MainMenu';
 import { MapEditorScreen } from '../ui/MapEditorScreen';
 import { MoneyAnimation } from '../ui/MoneyAnimation';
 import { menuProgress } from '../ui/menuData';
-import { NextWavePreview } from '../ui/NextWavePreview';
 import { SettingsPanel } from '../ui/SettingsPanel';
 import { TimeControlUI } from '../ui/TimeControlUI';
 import { TipBox } from '../ui/TipBox';
 import { TowerInfoPanel } from '../ui/TowerInfoPanel';
-import { TowerShop } from '../ui/TowerShop';
-import { MetalUI } from '../ui/theme/MetalUI';
+import { CALL_INS_Y, TowerShop } from '../ui/TowerShop';
 import { UIManager } from '../ui/UIManager';
 import { VictoryScreen } from '../ui/VictoryScreen';
 import { WaveBanner } from '../ui/WaveBanner';
-import { announceWaveClear, announceWaveStart, previewWave } from '../ui/waveAnnouncement';
 import { DebugUtils } from '../utils/DebugUtils';
 import { GameEvents } from '../utils/EventBus';
 import { PlayerPrefs } from '../utils/PlayerPrefs';
 import { VisualEffects } from '../utils/VisualEffects';
+import { bindGameHud, canAffordSelectedTower } from './hud';
 
 /** Picking a call-in drops any tower being placed (one thing follows the mouse at a time). */
 export function cancelPlacementForAbility(
@@ -48,6 +47,10 @@ export function cancelPlacementForAbility(
   }
 }
 
+/** Pause and speed buttons, inside the bottom bar left of its send button. */
+const SPEED_X = 676;
+const SPEED_Y = 23;
+
 export interface UIContext {
   /** Opens the settings and controls screen (pausing the game while it is open). */
   openSettings: () => void;
@@ -57,17 +60,14 @@ export interface UIContext {
   abilityBar: AbilityBar;
   tips: TipsManager;
   tipBox: TipBox;
-  /** Steel plate behind the shop column; only shown in a level. */
-  sidePlate: Container;
   towerInfoPanel: TowerInfoPanel;
-  campUpgradePanel: CampUpgradePanel;
+  campScreen: CampScreen;
   moneyAnimation: MoneyAnimation;
   debugTestUIManager: DebugTestUIManager;
   timeControlUI: TimeControlUI;
   gameOverScreen: GameOverScreen;
   victoryScreen: VictoryScreen;
   waveBanner: WaveBanner;
-  nextWavePreview: NextWavePreview;
   settingsPanel: SettingsPanel;
   mainMenu: MainMenu;
   levelSelectMenu: LevelSelectMenu;
@@ -82,26 +82,18 @@ export function createUI(
 ): UIContext {
   const uiManager = new UIManager(app);
 
-  // Steel plate under all UI for the column beside the 1024px map (the shop covers it in-game)
-  const sidePlateX = UI_DIMENSIONS.PLAY_AREA_WIDTH;
-  const sidePlate = MetalUI.createSidePlate(
-    GameConfig.SCREEN_WIDTH - sidePlateX,
-    GameConfig.SCREEN_HEIGHT
-  );
-  sidePlate.position.set(sidePlateX, 0);
-  app.stage.addChild(sidePlate);
-
   const screenWidth = GameConfig.SCREEN_WIDTH;
   const screenHeight = GameConfig.SCREEN_HEIGHT;
   const shopWidth = GameConfig.UI_SHOP_WIDTH;
   const bottomBarHeight = GameConfig.UI_BOTTOM_BAR_HEIGHT;
 
-  // Bottom bar and speed bar line up with the 1024px map, not the shop column (the metal
-  // rail between map and shop sits in the 36px gap; both bars used to hang over it)
   const playWidth = UI_DIMENSIONS.PLAY_AREA_WIDTH;
-  const bottomBarWidth = playWidth;
-  const bottomBar = new BottomBar(bottomBarWidth);
+  const bottomBar = new BottomBar(playWidth);
   bottomBar.position.set(0, screenHeight - bottomBarHeight);
+  bottomBar.setWaveProviders(
+    () => gameManager.getEarlyBonus(),
+    () => gameManager.getZombieManager().getRemainingCount()
+  );
   uiManager.registerComponent('bottomBar', bottomBar);
 
   const mainMenu = new MainMenu();
@@ -138,37 +130,7 @@ export function createUI(
   const waveBanner = new WaveBanner();
   uiManager.registerComponent('waveBanner', waveBanner);
 
-  const nextWavePreview = new NextWavePreview();
-  uiManager.registerComponent('nextWavePreview', nextWavePreview);
-  nextWavePreview.hide();
-
   const towerManager = gameManager.getTowerManager();
-  const towerShop = new TowerShop(towerManager);
-  towerShop.position.set(screenWidth - shopWidth, 0);
-  uiManager.registerComponent('towerShop', towerShop);
-
-  // Call-in abilities sit under the tower buttons, so they show and hide with the shop
-  const abilityBar = new AbilityBar(gameManager.getAbilityManager(), () =>
-    cancelPlacementForAbility(gameManager, towerShop, timeControlManager)
-  );
-  abilityBar.position.set(8, 688);
-  towerShop.addChild(abilityBar);
-
-  const tips = new TipsManager({
-    isDone: () => PlayerPrefs.getTipsDone(),
-    markDone: () => PlayerPrefs.setTipsDone(),
-  });
-  const tipBox = new TipBox(tips);
-  tipBox.position.set(
-    (UI_DIMENSIONS.PLAY_AREA_WIDTH - TipBox.SIZE.width) / 2,
-    screenHeight - bottomBarHeight - TipBox.SIZE.height - 14
-  );
-  uiManager.registerComponent('tipBox', tipBox);
-
-  // Placed in the play area when a tower is selected (see TowerInfoPanel.placementFor)
-  const towerInfoPanel = new TowerInfoPanel(towerManager);
-  uiManager.registerComponent('towerInfoPanel', towerInfoPanel);
-
   const settingsPanel = new SettingsPanel(gameManager.getSoundManager());
   // Opening settings mid-game pauses it; closing resumes only if we did the pausing
   const openSettings = (): void => {
@@ -189,17 +151,41 @@ export function createUI(
     });
   };
 
-  const timeControlUI = new TimeControlUI(
-    timeControlManager,
-    gameManager.getSoundManager(),
-    openSettings
+  const towerShop = new TowerShop(towerManager, gameManager.getSoundManager(), openSettings);
+  towerShop.position.set(screenWidth - shopWidth, 0);
+  uiManager.registerComponent('towerShop', towerShop);
+
+  // Call-in abilities sit under the tower buttons, so they show and hide with the shop
+  const abilityBar = new AbilityBar(gameManager.getAbilityManager(), () =>
+    cancelPlacementForAbility(gameManager, towerShop, timeControlManager)
   );
-  const timeControlWidth = timeControlUI.getControlWidth();
-  timeControlUI.position.set(playWidth - timeControlWidth - 10, 10);
+  abilityBar.position.set(8, CALL_INS_Y);
+  towerShop.addChild(abilityBar);
+
+  const tips = new TipsManager({
+    isDone: () => PlayerPrefs.getTipsDone(),
+    markDone: () => PlayerPrefs.setTipsDone(),
+  });
+  const tipBox = new TipBox(tips);
+  tipBox.position.set(
+    (UI_DIMENSIONS.PLAY_AREA_WIDTH - TipBox.SIZE.width) / 2,
+    screenHeight - bottomBarHeight - TipBox.SIZE.height - 14
+  );
+  uiManager.registerComponent('tipBox', tipBox);
+
+  // Placed in the play area when a tower is selected (see TowerInfoPanel.placementFor)
+  const towerInfoPanel = new TowerInfoPanel(towerManager);
+  uiManager.registerComponent('towerInfoPanel', towerInfoPanel);
+
+  const timeControlUI = new TimeControlUI(timeControlManager);
+  timeControlUI.position.set(SPEED_X, screenHeight - bottomBarHeight + SPEED_Y);
   uiManager.registerComponent('timeControlUI', timeControlUI);
 
   mainMenu.setSettingsCallback(openSettings);
-  mainMenu.setProgressProvider(() => menuProgress(gameManager.getLevelManager()));
+  mainMenu.setProgressProvider(() => ({
+    ...menuProgress(gameManager.getLevelManager()),
+    starsFree: gameManager.getCampUpgradeManager().getStarsFree(),
+  }));
 
   const debugTestUIManager = new DebugTestUIManager(app);
   debugTestUIManager.initialize(gameManager, gameManager.getWaveManager());
@@ -237,23 +223,18 @@ export function createUI(
     debugInfoPanel.hide();
   }
 
-  const campUpgradeManager = gameManager.getCampUpgradeManager();
-  const campUpgradePanel = new CampUpgradePanel();
-  campUpgradePanel.setCampUpgradeManager(campUpgradeManager);
-  uiManager.registerComponent('campUpgradePanel', campUpgradePanel);
-  campUpgradePanel.hide();
-  // Training Grounds changes tower prices: refresh the shop's cost labels
-  campUpgradeManager.onPurchase(() => towerShop.refreshCosts());
-
-  campUpgradePanel.setUpgradeCallback((upgradeId: string, cost: number) => {
-    if (gameManager.getMoney() >= cost) {
-      gameManager.spendMoney(cost);
-      DebugUtils.debug(`Purchased camp upgrade: ${upgradeId} for $${cost}`);
-      return true;
-    }
-    DebugUtils.debug('Not enough money for camp upgrade');
-    return false;
+  // Stars buy upgrades here: opened over the main menu, the level list or the victory screen
+  const camp = gameManager.getCampUpgradeManager();
+  const campScreen = new CampScreen(camp);
+  const openCamp = (): void => campScreen.open();
+  camp.onChange(() => {
+    mainMenu.refresh();
+    levelSelectMenu.setStarsFree(camp.getStarsFree());
+    towerShop.refreshCosts();
   });
+  mainMenu.setCampCallback(openCamp);
+  levelSelectMenu.setCampCallback(openCamp);
+  victoryScreen.setCampCallback(openCamp);
 
   const moneyAnimation = new MoneyAnimation(app.stage);
   const eventBus = gameManager.getEventBus();
@@ -270,11 +251,32 @@ export function createUI(
   const isPlayingCustomMap = (): boolean =>
     gameManager.getCurrentLevel()?.id.startsWith('custom_') ?? false;
 
+  /** Straight on to what this win opened, or the first sector still to be won. */
+  const nextLevelAfter = (levelId: string, unlocked: string[]) => {
+    const levelManager = gameManager.getLevelManager();
+    if (levelId === '' || levelId.startsWith('custom_')) {
+      return null;
+    }
+    const next = unlocked[0]
+      ? levelManager.getLevel(unlocked[0])
+      : levelManager.getNextCampaignLevel();
+    return next && next.id !== levelId ? next : null;
+  };
+  let nextLevelId: string | null = null;
+
   eventBus.on(GameEvents.GAME_OVER, data => {
     waveBanner.dismiss();
     settingsPanel.close();
-    gameOverScreen.setEditMapVisible(isPlayingCustomMap());
-    gameOverScreen.showGameOver(data.score, data);
+    const level = gameManager.getCurrentLevel();
+    const wave = data.wave ?? gameManager.getWave();
+    gameOverScreen.showGameOver({
+      wave,
+      totalWaves: level?.totalWaves,
+      bestWave: data.bestWave ?? wave,
+      newBest: data.newBest ?? false,
+      advice: level ? levelThreat(level.id) : null,
+      isCustomMap: isPlayingCustomMap(),
+    });
     uiManager.setState(GameConfig.GAME_STATES.GAME_OVER);
   });
 
@@ -282,22 +284,25 @@ export function createUI(
     waveBanner.dismiss();
     settingsPanel.close();
     const levelManager = gameManager.getLevelManager();
-    victoryScreen.setEditMapVisible(isPlayingCustomMap());
+    const next = nextLevelAfter(data.levelId, data.unlockedLevelIds);
+    nextLevelId = next?.id ?? null;
     victoryScreen.showVictory({
-      score: data.score,
       wave: data.wave,
       livesRemaining: data.livesRemaining,
+      startingLives: gameManager.getStartingLives(),
       stars: data.stars,
-      newBestStars: data.newBestStars,
+      starsGained: data.starsGained,
+      starsFree: camp.getStarsFree(),
       unlockedLevelNames: data.unlockedLevelIds
         .map(id => levelManager.getLevel(id)?.name)
         .filter((name): name is string => name !== undefined),
+      nextLevelName: next?.name ?? null,
+      isCustomMap: isPlayingCustomMap(),
     });
     uiManager.setState(GameConfig.GAME_STATES.VICTORY);
   });
 
   // Event handlers
-  let hudUi: UIContext | null = null;
 
   const refreshLevelSelect = (): void => {
     syncCustomMapsToManagers(customMapStore.list(), {
@@ -306,6 +311,7 @@ export function createUI(
     });
     const levelManager = gameManager.getLevelManager();
     // Campaign sectors always listed (locked ones dimmed); custom maps only once saved
+    levelSelectMenu.setStarsFree(camp.getStarsFree());
     levelSelectMenu.updateLevels(
       [...levelManager.getAllCampaignLevels(), ...levelManager.getCustomLevels()],
       {
@@ -316,12 +322,6 @@ export function createUI(
         pathPreview: level => gameManager.getMapManager().getPathPreview(level.map),
       }
     );
-  };
-
-  const pushHudAfterPlayStart = (): void => {
-    if (hudUi) {
-      syncGameHud(gameManager, hudUi);
-    }
   };
 
   mainMenu.setStartCallback(() => {
@@ -350,8 +350,6 @@ export function createUI(
     DebugUtils.debug(`Playing custom map: ${doc.name}`);
     gameManager.startCustomMap(doc);
     uiManager.setState(gameManager.getCurrentState());
-    setupCampClickCallback(gameManager, campUpgradePanel);
-    pushHudAfterPlayStart();
   });
 
   levelSelectMenu.setEditCustomCallback((levelId: string) => {
@@ -387,8 +385,6 @@ export function createUI(
       gameManager.startGameWithLevel(levelId);
     }
     uiManager.setState(gameManager.getCurrentState());
-    setupCampClickCallback(gameManager, campUpgradePanel);
-    pushHudAfterPlayStart();
   };
   levelSelectMenu.setLevelSelectCallback(startChosenLevel);
   mainMenu.setContinueCallback(startChosenLevel);
@@ -396,6 +392,12 @@ export function createUI(
   // Keyboard for the two menu screens (in-game keys live in KeyboardBindings)
   window.addEventListener('keydown', event => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || settingsPanel.isOpen()) {
+      return;
+    }
+    if (campScreen.isOpen()) {
+      if (campScreen.handleKey(event.key)) {
+        event.preventDefault();
+      }
       return;
     }
     const state = uiManager.getCurrentState();
@@ -433,8 +435,6 @@ export function createUI(
         gameManager.startGameWithLevel(currentLevel.id);
       }
       uiManager.setState(gameManager.getCurrentState());
-      setupCampClickCallback(gameManager, campUpgradePanel);
-      pushHudAfterPlayStart();
     }
   });
 
@@ -458,6 +458,17 @@ export function createUI(
     uiManager.setState(GameConfig.GAME_STATES.MAIN_MENU);
   });
 
+  victoryScreen.setNextLevelCallback(() => {
+    if (nextLevelId) {
+      startChosenLevel(nextLevelId);
+    }
+  });
+
+  gameOverScreen.setLevelSelectCallback(() => {
+    refreshLevelSelect();
+    uiManager.setState(GameConfig.GAME_STATES.LEVEL_SELECT);
+  });
+
   victoryScreen.setLevelSelectCallback(() => {
     DebugUtils.debug('Returning to level select from victory');
     refreshLevelSelect();
@@ -469,8 +480,7 @@ export function createUI(
     uiManager.setState(GameConfig.GAME_STATES.MAIN_MENU);
   });
 
-  // Next wave callback (BottomBar owns the button)
-  bottomBar.setNextWaveCallback(createNextWaveCallback(bottomBar, gameManager));
+  bottomBar.setNextWaveCallback(() => gameManager.startNextWave());
 
   // Tower shop callbacks
   towerShop.setTowerSelectCallback((type: string) => {
@@ -478,8 +488,7 @@ export function createUI(
     const placementManager = gameManager.getTowerPlacementManager();
     placementManager.startPlacement(type);
     timeControlManager.startPlacement(true);
-    const { affordable } = canAffordSelectedTower(towerShop, gameManager);
-    placementManager.setCanAfford(affordable);
+    placementManager.setCanAfford(canAffordSelectedTower(towerShop, gameManager));
   });
 
   // Tower placement callbacks
@@ -531,7 +540,8 @@ export function createUI(
     DebugUtils.debug(`Tower sold for $${sellValue}`);
   });
 
-  // Registered last so it draws above every other screen
+  // Registered last so they draw above every other screen
+  uiManager.registerComponent('campScreen', campScreen);
   uiManager.registerComponent('settingsPanel', settingsPanel);
 
   const ui: UIContext = {
@@ -542,16 +552,14 @@ export function createUI(
     abilityBar,
     tips,
     tipBox,
-    sidePlate,
     towerInfoPanel,
-    campUpgradePanel,
+    campScreen,
     moneyAnimation,
     debugTestUIManager,
     timeControlUI,
     gameOverScreen,
     victoryScreen,
     waveBanner,
-    nextWavePreview,
     settingsPanel,
     mainMenu,
     levelSelectMenu,
@@ -559,145 +567,7 @@ export function createUI(
     debugInfoPanel,
   };
 
-  hudUi = ui;
-  bindGameHudEvents(gameManager, ui);
+  bindGameHud(gameManager, ui);
 
   return ui;
-}
-
-/** Update everything that depends on the player's current money. */
-function refreshMoneyDependents(gameManager: GameManager, ui: UIContext, money: number): void {
-  ui.towerShop.updateAffordability(money);
-  ui.campUpgradePanel.setMoneyAvailable(money);
-
-  const placementManager = gameManager.getTowerPlacementManager();
-  if (placementManager.isInPlacementMode()) {
-    const { affordable } = canAffordSelectedTower(ui.towerShop, gameManager);
-    placementManager.setCanAfford(affordable);
-  }
-}
-
-/**
- * Push money/lives/wave/next-wave UI from game state (also used after level start).
- */
-export function syncGameHud(gameManager: GameManager, ui: UIContext): void {
-  const money = gameManager.getMoney();
-  ui.bottomBar.updateMoney(money);
-  ui.bottomBar.updateLives(gameManager.getLives());
-  ui.bottomBar.updateWave(gameManager.getWave());
-  refreshMoneyDependents(gameManager, ui, money);
-
-  if (gameManager.getCurrentState() === GameConfig.GAME_STATES.WAVE_COMPLETE) {
-    ui.bottomBar.showNextWaveButton();
-  } else {
-    ui.bottomBar.hideNextWaveButton();
-  }
-  refreshNextWavePreview(gameManager, ui);
-}
-
-/** Final (scaled) zombie counts for a wave, as the spawner will produce them. */
-function waveGroupCounts(gameManager: GameManager, wave: number) {
-  const waveManager = gameManager.getWaveManager();
-  return waveManager.getZombiesForWave(wave).map(group => ({
-    type: group.type,
-    count: waveManager.calculateZombieCount(group.count, wave, group.type),
-  }));
-}
-
-/** The upcoming wave is always the current one + 1 (the counter advances when a wave starts). */
-function refreshNextWavePreview(gameManager: GameManager, ui: UIContext): void {
-  const next = gameManager.getWave() + 1;
-  ui.nextWavePreview.setPreview(
-    previewWave(next, waveGroupCounts(gameManager, next), gameManager.getCurrentLevel()?.totalWaves)
-  );
-}
-
-/**
- * Subscribe HUD surfaces to economy/wave events instead of polling every frame.
- */
-function bindGameHudEvents(gameManager: GameManager, ui: UIContext): void {
-  const eventBus = gameManager.getEventBus();
-
-  const refreshMoney = (): void => {
-    const money = gameManager.getMoney();
-    ui.bottomBar.updateMoney(money);
-    refreshMoneyDependents(gameManager, ui, money);
-  };
-
-  const refreshLives = (): void => {
-    ui.bottomBar.updateLives(gameManager.getLives());
-  };
-
-  const refreshWave = (): void => {
-    ui.bottomBar.updateWave(gameManager.getWave());
-  };
-
-  eventBus.on(GameEvents.MONEY_EARNED, refreshMoney);
-  eventBus.on(GameEvents.MONEY_SPENT, refreshMoney);
-  eventBus.on(GameEvents.LIFE_LOST, refreshLives);
-  eventBus.on(GameEvents.LIVES_CHANGED, refreshLives);
-  eventBus.on(GameEvents.WAVE_START, ({ wave }) => {
-    if (wave === 1) {
-      ui.tips.begin(gameManager.getCurrentLevel()?.id === 'level1');
-    } else {
-      ui.tips.notify('waveStarted');
-    }
-    refreshWave();
-    ui.bottomBar.hideNextWaveButton();
-
-    ui.waveBanner.announce(announceWaveStart(wave, waveGroupCounts(gameManager, wave)));
-    refreshNextWavePreview(gameManager, ui);
-  });
-  eventBus.on(GameEvents.TOWER_PLACED, () => ui.tips.notify('towerPlaced'));
-  eventBus.on(GameEvents.TOWER_UPGRADED, () => ui.tips.notify('towerUpgraded'));
-  eventBus.on(GameEvents.ABILITY_USED, () => ui.tips.notify('abilityUsed'));
-  eventBus.on(GameEvents.GAME_OVER, () => ui.tips.stop());
-  eventBus.on(GameEvents.GAME_VICTORY, () => ui.tips.stop());
-  eventBus.on(GameEvents.WAVE_COMPLETE, ({ wave, livesLost }) => {
-    ui.bottomBar.showNextWaveButton();
-    ui.waveBanner.announce(announceWaveClear(wave, livesLost));
-    refreshNextWavePreview(gameManager, ui);
-  });
-
-  syncGameHud(gameManager, ui);
-}
-
-function createNextWaveCallback(
-  uiComponent: { hideNextWaveButton: () => void },
-  gameManager: GameManager
-): () => void {
-  return () => {
-    DebugUtils.debug('Starting next wave');
-    gameManager.startNextWave();
-    uiComponent.hideNextWaveButton();
-  };
-}
-
-export function setupCampClickCallback(
-  gameManager: GameManager,
-  campUpgradePanel: CampUpgradePanel
-): void {
-  const mapRenderer = gameManager.getMapRenderer();
-  if (mapRenderer) {
-    DebugUtils.debug('Setting up camp click callback');
-    mapRenderer.setCampClickCallback(() => {
-      DebugUtils.debug('🏕️ Camp clicked - opening upgrade panel');
-      campUpgradePanel.show();
-    });
-    DebugUtils.debug('Camp click callback set successfully');
-  } else {
-    DebugUtils.debug('⚠️ Map renderer not available');
-  }
-}
-
-export function canAffordSelectedTower(
-  towerShop: TowerShop,
-  gameManager: GameManager
-): { affordable: boolean; cost: number; selectedType: string | null } {
-  const selectedType = towerShop.getSelectedTowerType();
-  if (!selectedType) {
-    return { affordable: false, cost: 0, selectedType: null };
-  }
-  const cost = gameManager.getTowerManager().getTowerCost(selectedType);
-  return { affordable: gameManager.getMoney() >= cost, cost, selectedType };
 }

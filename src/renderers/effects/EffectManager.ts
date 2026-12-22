@@ -111,102 +111,6 @@ export class EffectManager {
   }
 
   /**
-   * Set maximum counts for each effect type
-   * @param limits Configuration object with limits for each effect type
-   */
-  public setLimits(limits: Partial<EffectLimits>): void {
-    this.limits = { ...this.limits, ...limits };
-  }
-
-  /**
-   * Enable or disable object pooling
-   * @param enabled Whether pooling should be enabled
-   */
-  public enablePooling(enabled: boolean): void {
-    this.poolingEnabled = enabled;
-  }
-
-  /**
-   * Spawn a shell casing
-   */
-  public spawnShellCasing(x: number, y: number, ejectAngle = 0): void {
-    // Remove oldest if at limit
-    if (this.shellCasings.length >= this.limits.maxShellCasings) {
-      const oldest = this.shellCasings.shift();
-      if (oldest) {
-        this.container.removeChild(oldest);
-        if (this.poolingEnabled) {
-          this.shellCasingPool.release(oldest);
-        } else {
-          oldest.destroy({ children: true });
-        }
-      }
-    }
-
-    // Acquire from pool or create new
-    const casing = this.poolingEnabled
-      ? this.shellCasingPool.acquire()
-      : new ShellCasing(x, y, ejectAngle);
-
-    // Reset position and properties if from pool
-    if (this.poolingEnabled) {
-      casing.reset(x, y, ejectAngle);
-    }
-
-    this.shellCasings.push(casing);
-    this.container.addChild(casing);
-  }
-
-  /**
-   * Spawn a muzzle flash light effect
-   */
-  public spawnMuzzleFlashLight(x: number, y: number, radius = 30): void {
-    // Remove oldest if at limit
-    if (this.muzzleFlashes.length >= this.limits.maxMuzzleFlashes) {
-      const oldest = this.muzzleFlashes.shift();
-      if (oldest) {
-        this.container.removeChild(oldest);
-        if (this.poolingEnabled) {
-          this.muzzleFlashPool.release(oldest);
-        } else {
-          oldest.destroy({ children: true });
-        }
-      }
-    }
-
-    // Acquire from pool or create new
-    const flash = this.poolingEnabled
-      ? this.muzzleFlashPool.acquire()
-      : new MuzzleFlashLight(x, y, radius);
-
-    // Reset position and properties if from pool
-    if (this.poolingEnabled) {
-      flash.reset(x, y, radius);
-    }
-
-    this.muzzleFlashes.push(flash);
-    this.container.addChild(flash);
-
-    // Add reflection to nearby shell casings
-    this.addReflectionToNearbyCasings(x, y, radius);
-  }
-
-  /**
-   * Add light reflection to shell casings near the flash
-   */
-  private addReflectionToNearbyCasings(x: number, y: number, radius: number): void {
-    for (const casing of this.shellCasings) {
-      const dx = casing.x - x;
-      const dy = casing.y - y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-
-      if (distance < radius) {
-        casing.addReflection();
-      }
-    }
-  }
-
-  /**
    * Spawn a bullet trail (Sniper)
    */
   public spawnBulletTrail(startX: number, startY: number, endX: number, endY: number): void {
@@ -266,35 +170,6 @@ export class EffectManager {
 
     this.impactFlashes.push(flash);
     this.container.addChild(flash);
-  }
-
-  /**
-   * Spawn a scope glint (Sniper)
-   */
-  public spawnScopeGlint(x: number, y: number): void {
-    // Remove oldest if at limit
-    if (this.scopeGlints.length >= this.limits.maxScopeGlints) {
-      const oldest = this.scopeGlints.shift();
-      if (oldest) {
-        this.container.removeChild(oldest);
-        if (this.poolingEnabled) {
-          this.scopeGlintPool.release(oldest);
-        } else {
-          oldest.destroy({ children: true });
-        }
-      }
-    }
-
-    // Acquire from pool or create new
-    const glint = this.poolingEnabled ? this.scopeGlintPool.acquire() : new ScopeGlint(x, y);
-
-    // Reset position and properties if from pool
-    if (this.poolingEnabled) {
-      glint.reset(x, y);
-    }
-
-    this.scopeGlints.push(glint);
-    this.container.addChild(glint);
   }
 
   /**
@@ -362,6 +237,10 @@ export class EffectManager {
     killed: boolean
   ): void {
     this.damageNumbers.spawn(x, y, damage, towerType, killed);
+  }
+
+  public spawnComboLabel(x: number, y: number, kind: string): void {
+    this.damageNumbers.spawnCombo(x, y, kind);
   }
 
   public spawnDamageFlash(target: PixiContainer, radius = 30): void {
@@ -575,20 +454,6 @@ export class EffectManager {
         burningGroundEffects: this.burningGroundPool.getStats(),
       }
     );
-  }
-
-  /**
-   * Log warnings if effect counts are high
-   * Should be called periodically (e.g., once per second) to avoid spam
-   */
-  public checkAndLogWarnings(): void {
-    const stats = this.getStats();
-
-    if (stats.warnings.length > 0) {
-      for (const _warning of stats.warnings) {
-        // Warning logged
-      }
-    }
   }
 
   /**

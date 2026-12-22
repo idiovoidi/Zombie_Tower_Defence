@@ -141,13 +141,6 @@ export class StatTracker implements IStatTracker {
     this.lastTrackedWave = 0;
   }
 
-  public stopTracking(): void {
-    if (this.isTracking) {
-      this.exportStats();
-      this.isTracking = false;
-    }
-  }
-
   public isActive(): boolean {
     return this.isTracking;
   }
@@ -227,37 +220,11 @@ export class StatTracker implements IStatTracker {
     }
   }
 
-  public trackShot(hit: boolean): void {
-    if (!this.isTracking) {
-      return;
-    }
-
-    if (hit) {
-      this.stats.shotsHit++;
-    } else {
-      this.stats.shotsMissed++;
-    }
-  }
-
   public trackMoneyEarned(amount: number): void {
     if (!this.isTracking) {
       return;
     }
     this.stats.moneyEarned += amount;
-  }
-
-  public trackAIDecision(): void {
-    if (!this.isTracking) {
-      return;
-    }
-
-    const currentWave = this.gameManager.getWave();
-    while (this.stats.aiDecisionsPerWave.length < currentWave) {
-      this.stats.aiDecisionsPerWave.push(0);
-    }
-    if (this.stats.aiDecisionsPerWave.length > 0) {
-      this.stats.aiDecisionsPerWave[this.stats.aiDecisionsPerWave.length - 1]++;
-    }
   }
 
   public trackWaveStart(): void {

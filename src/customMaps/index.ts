@@ -1,10 +1,6 @@
 // biome-ignore lint/performance/noBarrelFile: intentional barrel for custom map module
 export { CustomMapStore, customMapStore, type StorageLike } from './CustomMapStore';
 export {
-  appendSnappedWaypoint,
-  removeLastWaypoint,
-} from './gridSnap';
-export {
   registerCustomMap,
   syncCustomMapsToManagers,
 } from './registerCustomMap';

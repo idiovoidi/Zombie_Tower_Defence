@@ -1,8 +1,9 @@
 import type { Graphics } from 'pixi.js';
-import { COLORS, DECALS } from '../../config/visualConstants';
+import { type COLORS, DECALS } from '../../config/visualConstants';
 import type { MapData } from '../../managers/MapManager';
-import { ensurePathGraph, pathGraphToSegments } from '../../path/pathGraph';
+import { ensurePathGraph, graveyardShiftY, pathGraphToSegments } from '../../path/pathGraph';
 import { createSeededRandom, hashString } from '../../utils/seededRandom';
+import { mapColors, mapTheme } from './mapThemes';
 
 interface SwayTree {
   x: number;
@@ -47,6 +48,7 @@ export class DecalRenderer {
   private graphics: Graphics;
   private time = 0;
   private mapWidth = 1024;
+  private colors: Record<keyof typeof COLORS, number> = mapColors('');
   private trees: SwayTree[] = [];
   private ponds: Pond[] = [];
   private reeds: Reed[] = [];
@@ -62,6 +64,8 @@ export class DecalRenderer {
   public initialize(mapData: MapData): void {
     this.clear();
     this.mapWidth = mapData.width;
+    this.colors = mapColors(mapData.name);
+    const theme = mapTheme(mapData.name);
 
     const rand = createSeededRandom(
       hashString(mapData.name) ^ (mapData.width * 31 + mapData.height)
@@ -71,10 +75,12 @@ export class DecalRenderer {
     if (mapData.decorations?.length) {
       this.applyAuthoredDecorations(mapData);
     } else {
-      this.placeTrees(mapData, rand);
-      this.placePonds(mapData, rand);
+      this.placeTrees(mapData, rand, theme.trees);
+      this.placePonds(mapData, rand, theme.ponds);
     }
-    this.placeBirds(rand);
+    if (theme.skyline !== 'lab') {
+      this.placeBirds(rand);
+    }
   }
 
   public update(deltaTime: number): void {
@@ -132,11 +138,9 @@ export class DecalRenderer {
     }
   }
 
-  private placeTrees(mapData: MapData, rand: () => number): void {
-    const target = Math.max(
-      DECALS.TREE_COUNT,
-      Math.round(DECALS.TREE_COUNT * ((mapData.width * mapData.height) / (1024 * 768)))
-    );
+  private placeTrees(mapData: MapData, rand: () => number, density: number): void {
+    const area = Math.max(1, (mapData.width * mapData.height) / (1024 * 768));
+    const target = Math.round(DECALS.TREE_COUNT * area * density);
     let attempts = 0;
     while (this.trees.length < target && attempts < target * 40) {
       attempts++;
@@ -155,11 +159,9 @@ export class DecalRenderer {
     }
   }
 
-  private placePonds(mapData: MapData, rand: () => number): void {
-    const target = Math.max(
-      DECALS.POND_COUNT,
-      Math.round(DECALS.POND_COUNT * ((mapData.width * mapData.height) / (1024 * 768)))
-    );
+  private placePonds(mapData: MapData, rand: () => number, density: number): void {
+    const area = Math.max(1, (mapData.width * mapData.height) / (1024 * 768));
+    const target = Math.round(DECALS.POND_COUNT * area * density);
     let attempts = 0;
     while (this.ponds.length < target && attempts < target * 50) {
       attempts++;
@@ -237,17 +239,17 @@ export class DecalRenderer {
     // Muddy bank
     this.graphics
       .ellipse(pond.x, pond.y, pond.rx + 4, pond.ry + 3)
-      .fill({ color: COLORS.DECAL_POND_EDGE, alpha: 0.55 });
+      .fill({ color: this.colors.DECAL_POND_EDGE, alpha: 0.55 });
 
     // Deep water
     this.graphics
       .ellipse(pond.x, pond.y, pond.rx, pond.ry)
-      .fill({ color: COLORS.DECAL_POND_DEEP, alpha: 0.85 });
+      .fill({ color: this.colors.DECAL_POND_DEEP, alpha: 0.85 });
 
     // Surface
     this.graphics
       .ellipse(pond.x, pond.y - 1, pond.rx * 0.92, pond.ry * 0.85)
-      .fill({ color: COLORS.DECAL_POND_WATER, alpha: 0.7 });
+      .fill({ color: this.colors.DECAL_POND_WATER, alpha: 0.7 });
 
     // Bank stones and drifting lily pads
     for (let i = 0; i < 6; i++) {
@@ -279,7 +281,7 @@ export class DecalRenderer {
         .ellipse(pond.x + Math.sin(t * 0.6) * 3, pond.y + Math.cos(t * 0.5) * 2, rx, ry)
         .stroke({
           width: 1,
-          color: COLORS.DECAL_POND_SHIMMER,
+          color: this.colors.DECAL_POND_SHIMMER,
           alpha: 0.15 + pulse * 0.25,
         });
     }
@@ -288,7 +290,7 @@ export class DecalRenderer {
     const highlightPulse = Math.sin(this.time * 2 + pond.phase) * 0.5 + 0.5;
     this.graphics
       .ellipse(pond.x - pond.rx * 0.25, pond.y - pond.ry * 0.35, pond.rx * 0.35, pond.ry * 0.2)
-      .fill({ color: COLORS.DECAL_POND_SHIMMER, alpha: 0.12 + highlightPulse * 0.18 });
+      .fill({ color: this.colors.DECAL_POND_SHIMMER, alpha: 0.12 + highlightPulse * 0.18 });
   }
 
   private drawReed(reed: Reed): void {
@@ -299,13 +301,13 @@ export class DecalRenderer {
     this.graphics
       .moveTo(reed.x, reed.y)
       .quadraticCurveTo(reed.x + sway * 0.5, reed.y - reed.height * 0.5, tipX, tipY)
-      .stroke({ width: 1.5, color: COLORS.DECAL_REED, alpha: 0.75 });
+      .stroke({ width: 1.5, color: this.colors.DECAL_REED, alpha: 0.75 });
 
     // Leaf blade, and a cattail head on every other reed
     this.graphics
       .moveTo(tipX, tipY)
       .lineTo(tipX + sway * 0.4 + 2, tipY + 3)
-      .stroke({ width: 1, color: COLORS.DECAL_REED, alpha: 0.6 });
+      .stroke({ width: 1, color: this.colors.DECAL_REED, alpha: 0.6 });
     if (Math.floor(reed.phase * 10) % 2 === 0) {
       this.graphics.ellipse(tipX, tipY - 1.5, 1.3, 3).fill({ color: 0x4a3222, alpha: 0.9 });
     }
@@ -341,7 +343,7 @@ export class DecalRenderer {
       baseY - trunkH * 0.25,
       tree.x + trunkW * 0.8,
       baseY,
-    ]).fill(COLORS.DECAL_TREE_TRUNK);
+    ]).fill(this.colors.DECAL_TREE_TRUNK);
     g.moveTo(tree.x - trunkW * 0.25, baseY - 1)
       .lineTo(topX - trunkW * 0.15, tree.y)
       .stroke({ width: 1, color: 0x7a6248, alpha: 0.5 });
@@ -350,18 +352,18 @@ export class DecalRenderer {
       .stroke({ width: 1, color: 0x1a120a, alpha: 0.5 });
     g.moveTo(topX, tree.y + trunkH * 0.15)
       .lineTo(topX - h * 0.18 + sway * 0.6, tree.y - h * 0.12)
-      .stroke({ width: trunkW * 0.35, color: COLORS.DECAL_TREE_TRUNK });
+      .stroke({ width: trunkW * 0.35, color: this.colors.DECAL_TREE_TRUNK });
     g.moveTo(topX, tree.y + trunkH * 0.15)
       .lineTo(topX + h * 0.18 + sway * 0.6, tree.y - h * 0.1)
-      .stroke({ width: trunkW * 0.35, color: COLORS.DECAL_TREE_TRUNK });
+      .stroke({ width: trunkW * 0.35, color: this.colors.DECAL_TREE_TRUNK });
 
     // Canopy: clustered lobes (fixed layout per tree), tips swinging more than the base.
     // Drawn dark -> mid -> lit so the lobes read as volume, light from the upper left.
     const cy = tree.y - h * 0.2;
     const lobes = 6;
     const passes = [
-      { color: COLORS.DECAL_TREE_FOLIAGE_DARK, scale: 1, dx: 0.06, dy: 0.08, alpha: 0.95 },
-      { color: COLORS.DECAL_TREE_FOLIAGE, scale: 0.78, dx: -0.02, dy: -0.02, alpha: 0.92 },
+      { color: this.colors.DECAL_TREE_FOLIAGE_DARK, scale: 1, dx: 0.06, dy: 0.08, alpha: 0.95 },
+      { color: this.colors.DECAL_TREE_FOLIAGE, scale: 0.78, dx: -0.02, dy: -0.02, alpha: 0.92 },
       { color: 0x5a7a3a, scale: 0.42, dx: -0.1, dy: -0.1, alpha: 0.75 },
     ];
     for (const pass of passes) {
@@ -391,7 +393,7 @@ export class DecalRenderer {
       .moveTo(bird.x - s * dir, bird.y + wingY)
       .lineTo(bird.x, bird.y)
       .lineTo(bird.x + s * dir, bird.y + wingY)
-      .stroke({ width: 1.5, color: COLORS.DECAL_BIRD, alpha: 0.55 });
+      .stroke({ width: 1.5, color: this.colors.DECAL_BIRD, alpha: 0.55 });
   }
 
   private isAwayFromPath(
@@ -400,14 +402,16 @@ export class DecalRenderer {
     mapData: MapData,
     clearance: number = DECALS.PATH_CLEARANCE
   ): boolean {
-    const segments = pathGraphToSegments(ensurePathGraph(mapData));
+    const graph = ensurePathGraph(mapData);
+    const segments = pathGraphToSegments(graph);
     for (const seg of segments) {
       if (distanceToSegment(x, y, seg.a.x, seg.a.y, seg.b.x, seg.b.y) < clearance) {
         return false;
       }
     }
     // Keep clear of graveyard spawn area
-    if (x < 180 && y > 240 && y < 540) {
+    const gateY = 384 + graveyardShiftY(graph);
+    if (x < 180 && y > gateY - 144 && y < gateY + 156) {
       return false;
     }
     return true;

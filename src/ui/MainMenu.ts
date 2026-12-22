@@ -1,188 +1,152 @@
-import { Graphics, Text } from 'pixi.js';
+import { Container, Graphics, type Text } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
-import { UI_COLORS, UI_FONTS } from '../config/uiTheme';
+import { levelThreat } from '../config/levelThemes';
+import { UI_COLORS } from '../config/uiTheme';
 import type { LevelData } from '../managers/LevelManager';
 import { DIFFICULTY_COLORS } from './levelCardInfo';
-import { MetalUI } from './theme/MetalUI';
+import { drawStars } from './theme/icons';
+import { type MetalButton, MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
 /** What the menu shows about the campaign; supplied fresh each time the menu opens. */
 export interface MenuProgress {
   /** Next level to play; undefined once every campaign level is cleared. */
   next?: LevelData;
-  /** True before the first win (the button then reads START CAMPAIGN). */
+  /** True before the first win (the button then reads START). */
   firstRun: boolean;
   cleared: number;
   total: number;
   stars: number;
   maxStars: number;
   endlessBest: number;
+  /** Stars not spent in the camp yet. */
+  starsFree?: number;
 }
 
-const PANEL_W = 540;
-const PANEL_H = 500;
-const BAR_W = 380;
-const BAR_Y = 178;
+const PANEL_X = 872;
+const PAD = 40;
+const INNER = GameConfig.SCREEN_WIDTH - PANEL_X - PAD * 2;
 
+/** Title over the battlefield on the left, everything you can do on the right. */
 export class MainMenu extends UIComponent {
+  private readonly progressText = MetalUI.createText('', 18, UI_COLORS.TEXT_DIM);
+  private readonly starText = MetalUI.createText('', 18, UI_COLORS.ACCENT, '700');
+  private readonly progressFill = new Graphics();
+  private readonly nextLabel = MetalUI.createText('', 16, UI_COLORS.TEXT_MUTED);
+  private readonly nextName = MetalUI.createText('', 32, UI_COLORS.TEXT, '700');
+  private readonly nextInfo = MetalUI.createText('', 18, UI_COLORS.TEXT_DIM, '600', INNER);
+  private readonly recordText = MetalUI.createText('', 17, UI_COLORS.TEXT_DIM);
+  private readonly continueButton: MetalButton;
+  private readonly campButton: MetalButton;
+  private nextLevelId: string | null = null;
   private onStartCallback: (() => void) | null = null;
   private onContinueCallback: ((levelId: string) => void) | null = null;
+  private onCampCallback: (() => void) | null = null;
   private onMapCreatorCallback: (() => void) | null = null;
   private onSettingsCallback: (() => void) | null = null;
   private progressProvider: (() => MenuProgress) | null = null;
-  private recordText!: Text;
-  private progressText!: Text;
-  private progressFill!: Graphics;
-  private continueButton!: ReturnType<typeof MetalUI.createMetalButton>;
-  private continueSub!: Text;
-  private nextLevelId: string | null = null;
 
   constructor() {
     super();
-    this.createMenu();
-  }
-
-  private createMenu(): void {
     const { SCREEN_WIDTH: w, SCREEN_HEIGHT: h } = GameConfig;
 
-    this.addChild(MetalUI.createOverlay(w, h, 0.6));
+    // Darkest where the title sits, clear in the middle so the battlefield shows
+    const shade = new Graphics();
+    const steps = 24;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      shade
+        .rect((PANEL_X * i) / steps, 0, PANEL_X / steps + 1, h)
+        .fill({ color: UI_COLORS.OVERLAY, alpha: 0.86 - 0.62 * t });
+    }
+    shade.eventMode = 'static';
+    this.addChild(shade);
+    this.addChild(this.buildTitle());
 
-    const panel = MetalUI.createMenuPanel({
-      screenWidth: w,
-      screenHeight: h,
-      width: PANEL_W,
-      height: PANEL_H,
-      offsetY: -14,
-      title: 'Z-TD',
-      subtitle: 'SURVIVOR COMMAND',
-      titleBarY: 24,
-    });
+    const panel = new Container();
+    panel.position.set(PANEL_X, 0);
+    const bg = new Graphics();
+    bg.rect(0, 0, w - PANEL_X, h).fill(UI_COLORS.PANEL);
+    bg.rect(0, 0, 4, h).fill(UI_COLORS.ACCENT);
+    bg.eventMode = 'static';
+    panel.addChild(bg);
     this.addChild(panel);
-    const cx = PANEL_W / 2;
 
-    const headline = MetalUI.createStencilText('ZOMBIE TOWER DEFENSE', {
-      fontSize: 30,
-      fill: UI_COLORS.WARNING,
-      letterSpacing: 2,
-      strokeWidth: 3,
-    });
-    headline.anchor.set(0.5);
-    headline.position.set(cx, 106);
-    panel.addChild(headline);
+    const place = (text: Text, y: number): void => {
+      text.position.set(PAD, y);
+      panel.addChild(text);
+    };
+    place(MetalUI.createText('CAMPAIGN', 16, UI_COLORS.TEXT_MUTED), 48);
+    place(this.progressText, 70);
+    const star = drawStars(new Graphics(), 0, 0, 1, 1, 9);
+    star.position.set(PAD + INNER - 58, 82);
+    panel.addChild(star);
+    this.starText.anchor.set(1, 0);
+    this.starText.position.set(PAD + INNER, 70);
+    panel.addChild(this.starText);
+    const track = new Graphics();
+    track.rect(PAD, 102, INNER, 6).fill(UI_COLORS.INK);
+    panel.addChild(track, this.progressFill);
 
-    const tagline = new Text({
-      text: 'HOLD THE CAMP. HOLD THE LINE.',
-      style: {
-        fontFamily: UI_FONTS.MONO,
-        fontSize: 13,
-        fill: UI_COLORS.TEXT_DIM,
-        letterSpacing: 1,
-      },
-    });
-    tagline.anchor.set(0.5);
-    tagline.position.set(cx, 138);
-    panel.addChild(tagline);
+    place(this.nextLabel, 148);
+    place(this.nextName, 168);
+    place(this.nextInfo, 212);
 
-    // Campaign progress: "4/10 SECTORS CLEARED · ★ 9/30" over a thin bar
-    this.progressText = MetalUI.createMonoText('', 12, UI_COLORS.TEXT_DIM);
-    this.progressText.anchor.set(0.5);
-    this.progressText.position.set(cx, 165);
-    panel.addChild(this.progressText);
+    const button = (
+      label: string,
+      y: number,
+      height: number,
+      variant: 'ready' | 'neutral',
+      onClick: () => void
+    ): MetalButton => {
+      const b = MetalUI.createMetalButton({
+        label,
+        variant,
+        width: INNER,
+        height,
+        fontSize: variant === 'ready' ? 30 : 22,
+        onClick,
+      });
+      b.position.set(PAD, y);
+      panel.addChild(b);
+      return b;
+    };
+    this.continueButton = button('CONTINUE', 282, 72, 'ready', () => this.onContinueClicked());
+    button('LEVELS', 380, 52, 'neutral', () => this.onStartCallback?.());
+    this.campButton = button('CAMP', 442, 52, 'neutral', () => this.onCampCallback?.());
+    button('MAP CREATOR', 504, 52, 'neutral', () => this.onMapCreatorCallback?.());
+    button('SETTINGS', 566, 52, 'neutral', () => this.onSettingsCallback?.());
 
-    const barX = (PANEL_W - BAR_W) / 2;
-    const barBack = new Graphics();
-    barBack
-      .rect(barX, BAR_Y, BAR_W, 8)
-      .fill(UI_COLORS.METAL_DARK)
-      .stroke({ width: 1, color: UI_COLORS.METAL_LIGHT });
-    panel.addChild(barBack);
-    this.progressFill = new Graphics();
-    panel.addChild(this.progressFill);
-
-    // Primary: straight into the next level
-    const bigW = 320;
-    const left = (PANEL_W - bigW) / 2;
-    this.continueButton = MetalUI.createMetalButton({
-      label: 'CONTINUE',
-      variant: 'ready',
-      width: bigW,
-      height: 60,
-      fontSize: 22,
-      onClick: () => this.onContinueClicked(),
-    });
-    this.continueButton.position.set(left, 202);
-    panel.addChild(this.continueButton);
-
-    this.continueSub = MetalUI.createMonoText('', 12, UI_COLORS.TEXT_DIM);
-    this.continueSub.anchor.set(0.5);
-    this.continueSub.position.set(cx, 277);
-    panel.addChild(this.continueSub);
-
-    const levelsButton = MetalUI.createMetalButton({
-      label: 'SELECT LEVEL',
-      variant: 'neutral',
-      width: bigW,
-      height: 48,
-      fontSize: 18,
-      onClick: () => this.onStartCallback?.(),
-    });
-    levelsButton.position.set(left, 296);
-    panel.addChild(levelsButton);
-
-    const halfW = (bigW - 12) / 2;
-    const mapButton = MetalUI.createMetalButton({
-      label: 'MAP CREATOR',
-      variant: 'neutral',
-      width: halfW,
-      height: 42,
-      fontSize: 14,
-      onClick: () => this.onMapCreatorCallback?.(),
-    });
-    mapButton.position.set(left, 356);
-    panel.addChild(mapButton);
-
-    const settingsButton = MetalUI.createMetalButton({
-      label: 'SETTINGS',
-      variant: 'neutral',
-      width: halfW,
-      height: 42,
-      fontSize: 14,
-      onClick: () => this.onSettingsCallback?.(),
-    });
-    settingsButton.position.set(left + halfW + 12, 356);
-    panel.addChild(settingsButton);
-
-    this.recordText = MetalUI.createMonoText('', 12, UI_COLORS.READY);
-    this.recordText.anchor.set(0.5);
-    this.recordText.position.set(cx, 418);
-    panel.addChild(this.recordText);
-
-    const keys = MetalUI.createMonoText(
-      'ENTER CONTINUE · L LEVELS · M MAP CREATOR · H SETTINGS',
-      10,
-      UI_COLORS.TEXT_MUTED
+    place(this.recordText, 648);
+    place(
+      MetalUI.createText(
+        'Enter continue, L levels, C camp, M map creator',
+        15,
+        UI_COLORS.TEXT_MUTED,
+        '400'
+      ),
+      h - 48
     );
-    keys.anchor.set(0.5);
-    keys.position.set(cx, 444);
-    panel.addChild(keys);
+  }
 
-    const footer = new Text({
-      text: 'AUTHORIZED PERSONNEL ONLY',
-      style: {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: 10,
-        fill: UI_COLORS.WARNING,
-        fontWeight: 'bold',
-        letterSpacing: 2,
-      },
-    });
-    footer.anchor.set(0.5);
-    footer.position.set(cx, PANEL_H - 18);
-    panel.addChild(footer);
+  private buildTitle(): Container {
+    const title = new Container();
+    const lines: Array<[string, number, number, number]> = [
+      ['ZOMBIE', 148, 0, UI_COLORS.TEXT],
+      ['TOWER', 104, 146, UI_COLORS.ACCENT],
+      ['DEFENCE', 104, 250, UI_COLORS.ACCENT],
+    ];
+    for (const [text, fontSize, y, fill] of lines) {
+      const line = MetalUI.createStencilText(text, { fontSize, fill });
+      line.position.set(0, y);
+      title.addChild(line);
+    }
+    title.position.set(72, 190);
+    return title;
   }
 
   public update(_deltaTime: number): void {
-    // Main menu is static
+    // Static
   }
 
   public override show(): void {
@@ -190,7 +154,6 @@ export class MainMenu extends UIComponent {
     this.refresh();
   }
 
-  /** Supplies campaign progress for the Continue button, progress bar and Endless record. */
   public setProgressProvider(provider: () => MenuProgress): void {
     this.progressProvider = provider;
     this.refresh();
@@ -201,27 +164,33 @@ export class MainMenu extends UIComponent {
     if (!p) {
       return;
     }
-    this.progressText.text = `${p.cleared}/${p.total} SECTORS CLEARED  ·  ★ ${p.stars}/${p.maxStars}`;
-    const barX = (PANEL_W - BAR_W) / 2;
-    const fraction = p.total > 0 ? Math.min(1, p.cleared / p.total) : 0;
+    this.progressText.text = `${p.cleared} of ${p.total} sectors held`;
+    this.starText.text = `${p.stars}/${p.maxStars}`;
     this.progressFill.clear();
+    const fraction = p.total > 0 ? Math.min(1, p.cleared / p.total) : 0;
     if (fraction > 0) {
-      this.progressFill
-        .rect(barX + 1, BAR_Y + 1, (BAR_W - 2) * fraction, 6)
-        .fill(UI_COLORS.READY_DIM);
+      this.progressFill.rect(PAD, 102, INNER * fraction, 6).fill(UI_COLORS.ACCENT);
     }
 
     this.nextLevelId = p.next?.id ?? null;
     if (p.next) {
-      this.continueButton.labelText.text = p.firstRun ? 'START CAMPAIGN' : 'CONTINUE';
-      this.continueSub.text = `NEXT: ${p.next.name.toUpperCase()} · ${p.next.difficulty.toUpperCase()}`;
-      this.continueSub.style.fill = DIFFICULTY_COLORS[p.next.difficulty];
+      this.nextLabel.text = p.firstRun ? 'START HERE' : 'NEXT SECTOR';
+      this.nextName.text = p.next.name;
+      this.nextInfo.text = levelThreat(p.next.id) ?? p.next.description;
+      this.continueButton.labelText.text = p.firstRun ? 'START' : 'CONTINUE';
+      this.nextLabel.style.fill = DIFFICULTY_COLORS[p.next.difficulty];
     } else {
-      this.continueButton.labelText.text = 'REPLAY A LEVEL';
-      this.continueSub.text = 'CAMPAIGN COMPLETE · TRY ENDLESS SIEGE';
-      this.continueSub.style.fill = UI_COLORS.READY;
+      this.nextLabel.text = 'CAMPAIGN WON';
+      this.nextLabel.style.fill = UI_COLORS.READY;
+      this.nextName.text = 'Every sector held';
+      this.nextInfo.text =
+        'Go back for the stars you missed, or see how long you last in Endless Siege.';
+      this.continueButton.labelText.text = 'PICK A LEVEL';
     }
-    this.recordText.text = p.endlessBest > 0 ? `ENDLESS SIEGE RECORD: WAVE ${p.endlessBest}` : '';
+    const free = p.starsFree ?? 0;
+    this.campButton.labelText.text = free > 0 ? `CAMP  (${free} TO SPEND)` : 'CAMP';
+    this.campButton.labelText.style.fill = free > 0 ? UI_COLORS.ACCENT : UI_COLORS.TEXT;
+    this.recordText.text = p.endlessBest > 0 ? `Endless Siege record: wave ${p.endlessBest}` : '';
   }
 
   private onContinueClicked(): void {
@@ -242,6 +211,9 @@ export class MainMenu extends UIComponent {
       case 'l':
         this.onStartCallback?.();
         return true;
+      case 'c':
+        this.onCampCallback?.();
+        return true;
       case 'm':
         this.onMapCreatorCallback?.();
         return true;
@@ -258,6 +230,10 @@ export class MainMenu extends UIComponent {
   /** Starts a level directly (the Continue button). */
   public setContinueCallback(callback: (levelId: string) => void): void {
     this.onContinueCallback = callback;
+  }
+
+  public setCampCallback(callback: () => void): void {
+    this.onCampCallback = callback;
   }
 
   public setSettingsCallback(callback: () => void): void {

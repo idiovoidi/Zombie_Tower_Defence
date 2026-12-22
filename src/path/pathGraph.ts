@@ -1,4 +1,7 @@
-import type { Waypoint } from '../managers/PathfindingManager';
+export interface Waypoint {
+  x: number;
+  y: number;
+}
 
 interface PathNode {
   id: string;
@@ -158,6 +161,11 @@ export function resolveRandomPath(graph: PathGraph, rng: Rng = Math.random): Way
   }
 
   return [];
+}
+
+/** The graveyard gate stands on the row the road leaves it on (its art is drawn for y 384). */
+export function graveyardShiftY(graph: PathGraph): number {
+  return (getSpawnWaypoint(graph)?.y ?? 384) - 384;
 }
 
 export function getSpawnWaypoint(graph: PathGraph): Waypoint | null {

@@ -132,26 +132,6 @@ export class TimeControlManager {
   }
 
   /**
-   * Cycle through available speeds: Normal -> Slow -> Fast -> Very Fast -> Normal
-   */
-  public cycleSpeed(): void {
-    switch (this.currentSpeed) {
-      case TimeSpeed.NORMAL:
-        this.setSpeed(TimeSpeed.SLOW);
-        break;
-      case TimeSpeed.SLOW:
-        this.setSpeed(TimeSpeed.FAST);
-        break;
-      case TimeSpeed.FAST:
-        this.setSpeed(TimeSpeed.VERY_FAST);
-        break;
-      default:
-        this.setSpeed(TimeSpeed.NORMAL);
-        break;
-    }
-  }
-
-  /**
    * Get current state for UI display
    */
   public getState(): TimeControlState {
@@ -167,13 +147,6 @@ export class TimeControlManager {
    */
   public getIsPaused(): boolean {
     return this.isPaused;
-  }
-
-  /**
-   * Check if in placement pause mode
-   */
-  public getIsPlacementPause(): boolean {
-    return this.isPlacementPause;
   }
 
   /**

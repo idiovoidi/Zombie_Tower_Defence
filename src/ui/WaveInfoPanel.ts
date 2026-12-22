@@ -1,7 +1,10 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { GameConfig } from '../config/gameConfig';
-import type { WaveManager, ZombieGroup } from '../managers/WaveManager';
+import { zombieType } from '../config/zombieTypes';
+import type { WaveManager } from '../managers/WaveManager';
 import { UIPanel } from './UIPanel';
+
+type WaveCount = ReturnType<WaveManager['getWaveCounts']>[number];
 
 interface ZombieMeta {
   color: number;
@@ -99,7 +102,7 @@ export class WaveInfoPanel extends UIPanel {
     // Wave cards
     for (let i = 0; i < WAVES_VISIBLE; i++) {
       const waveNum = this.previewStartWave + i;
-      const groups = this.waveManager.getZombiesForWave(waveNum);
+      const groups = this.waveManager.getWaveCounts(waveNum);
       if (groups.length === 0) {
         continue;
       }
@@ -166,7 +169,7 @@ export class WaveInfoPanel extends UIPanel {
     return y + navY + btnH + 4;
   }
 
-  private buildWaveCard(waveNum: number, groups: ZombieGroup[], pad: number, y: number): number {
+  private buildWaveCard(waveNum: number, groups: WaveCount[], pad: number, y: number): number {
     const isCurrent = waveNum === this.currentWave;
     const hasElite = groups.some(
       g => g.type === GameConfig.ZOMBIE_TYPES.BOSS || g.type === GameConfig.ZOMBIE_TYPES.NECRO_TANK
@@ -177,10 +180,7 @@ export class WaveInfoPanel extends UIPanel {
     const bgColor = isCurrent ? 0x1e2a1e : 0x222222;
 
     const entries = groups.map(group => {
-      const count = this.waveManager?.calculateZombieCount(group.count, waveNum, group.type) ?? 0;
-      const interval =
-        this.waveManager?.calculateSpawnRate(group.spawnInterval, waveNum, group.type) ?? 0;
-      return { type: group.type, count, interval };
+      return { ...group, interval: zombieType(group.type).packGapMs / 1000 };
     });
     const total = entries.reduce((sum, e) => sum + e.count, 0);
 

@@ -396,7 +396,6 @@ export const CAMERA = {
   PAN_SPEED: 500,
   /** zIndex for gameplay objects inside worldContainer (above map layers). */
   GAME_CONTENT_Z_INDEX: 10,
-  CAMP_HIT_Z_INDEX: 11,
   DEBUG_OVERLAY_Z_INDEX: 12,
 } as const;
 

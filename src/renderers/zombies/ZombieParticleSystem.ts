@@ -425,11 +425,6 @@ export class ZombieParticleSystem {
   getGraphics(): Container {
     return this.container;
   }
-
-  /** Live particles (for tests and tuning). */
-  getParticleCount(): number {
-    return this.particles.length;
-  }
 }
 
 function getParticleColor(type: ParticleType): number {

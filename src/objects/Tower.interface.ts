@@ -4,6 +4,7 @@
 export interface ITower {
   getType(): string;
   getUpgradeLevel(): number;
+  getPricePaid(): number;
   getMaxUpgradeLevel(): number;
   getUpgradeCost(): number;
   canUpgrade(): boolean;

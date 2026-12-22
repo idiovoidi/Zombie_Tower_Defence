@@ -33,6 +33,12 @@ describe('first-game tips', () => {
     tips.notify('towerPlaced');
     expect(tips.getCurrent()).toBeNull();
     tips.update(2000);
+    expect(tips.getCurrent()?.id).toBe('mix');
+    tips.notify('towerPlaced');
+    tips.update(2000);
+    expect(tips.getCurrent()?.id).toBe('wave');
+    tips.notify('waveStarted');
+    tips.update(2000);
     expect(tips.getCurrent()?.id).toBe('upgrade');
   });
 
@@ -49,8 +55,8 @@ describe('first-game tips', () => {
 
     const t2 = new TipsManager(store());
     t2.begin(true);
-    t2.update(31000);
+    t2.update(61000);
     t2.update(2000);
-    expect(t2.getCurrent()?.id).toBe('upgrade');
+    expect(t2.getCurrent()?.id).toBe('mix');
   });
 });

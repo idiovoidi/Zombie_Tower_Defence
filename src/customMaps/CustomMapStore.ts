@@ -1,4 +1,3 @@
-import { pickJsonFileText } from './pickJsonFile';
 import { type CustomMapDocument, createEmptyCustomMapDocument } from './types';
 import { assertValidCustomMap, validateCustomMap } from './validateCustomMap';
 
@@ -155,31 +154,6 @@ export class CustomMapStore {
     anchor.click();
     document.body.removeChild(anchor);
     URL.revokeObjectURL(url);
-  }
-
-  /**
-   * Open a file picker and return the parsed/saved document, or null if cancelled.
-   */
-  public async importFromFilePicker(options?: {
-    newId?: boolean;
-  }): Promise<CustomMapDocument | null> {
-    const text = await pickJsonFileText();
-    return text === null ? null : this.importFromJson(text, options);
-  }
-
-  public tryParse(
-    json: string
-  ): { ok: true; doc: CustomMapDocument } | { ok: false; errors: string[] } {
-    try {
-      const parsed = JSON.parse(json) as unknown;
-      const result = validateCustomMap(parsed);
-      if (!result.valid) {
-        return { ok: false, errors: result.errors };
-      }
-      return { ok: true, doc: parsed as CustomMapDocument };
-    } catch {
-      return { ok: false, errors: ['Invalid JSON'] };
-    }
   }
 
   private readAll(): Record<string, CustomMapDocument> {

@@ -1,4 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
+import { sludgePoolStats } from '../config/balanceConstants';
 import { LIGHTING } from '../config/lightingConstants';
 import { ExplosionEffect } from '../renderers/effects/ExplosionEffect';
 import { ImpactEffect } from '../renderers/effects/ImpactEffect';
@@ -7,6 +8,7 @@ import { bulletGlowScale } from '../renderers/lighting/glowMath';
 import { lightingManager } from '../renderers/lighting/LightingManager';
 import type { ZombieSpatialQuery } from '../types/zombieSpatialQuery';
 import { EventBus, GameEvents } from '../utils/EventBus';
+import { dealTowerDamage } from './dealDamage';
 import type { Zombie } from './Zombie';
 
 export class Projectile extends Container {
@@ -349,50 +351,19 @@ export class Projectile extends Container {
   }
 
   /**
-   * Get the current knockback force
-   */
-  public getKnockbackForce(): number {
-    return this.knockbackForce;
-  }
-
-  /**
-   * Apply damage to a zombie and emit tracking events.
+   * Hit a zombie through the shared damage rules (resistance, combos, marks).
    * @param zombie - Target zombie
    * @param damageAmount - Base damage to apply
    * @param damageMultiplier - Optional multiplier (e.g., for splash damage falloff)
    */
   private applyDamageToZombie(zombie: Zombie, damageAmount: number, damageMultiplier = 1): void {
-    // Guard against zombies that have been removed from the scene
-    if (!zombie.parent) {
-      return;
-    }
-
-    // Apply damage modifier based on zombie type
-    const modifier = zombie.getDamageModifier(this.towerType);
-    const modifiedDamage = damageAmount * damageMultiplier * modifier;
-
-    const healthBefore = zombie.getHealth();
-
-    // Apply knockback if this projectile has knockback force and zombie isn't dying
-    if (this.knockbackForce > 0 && !zombie.getIsDying()) {
+    if (this.knockbackForce > 0 && zombie.parent && !zombie.getIsDying()) {
       zombie.applyKnockback(this.knockbackForce, this.position.x, this.position.y);
     }
-
-    zombie.takeDamage(modifiedDamage, this.towerType, this.position.x, this.position.y);
-    const healthAfter = zombie.getHealth();
-    const actualDamage = healthBefore - healthAfter;
-    const killed = healthAfter <= 0;
-    const overkill = killed ? Math.abs(healthAfter) : 0;
-
-    // Emit DAMAGE_DEALT event for tracking and analytics
-    EventBus.getInstance().emit(GameEvents.DAMAGE_DEALT, {
-      damage: actualDamage,
-      towerType: this.towerType,
-      killed,
-      overkill,
-      zombieX: zombie.position.x,
-      zombieY: zombie.position.y,
-      zombieId: (zombie as { id?: string }).id || 'unknown',
+    dealTowerDamage(zombie, this.towerType, damageAmount * damageMultiplier, this.position, {
+      eventBus: EventBus.getInstance(),
+      zombiesNear: (x, y, radius) =>
+        this.spatialQuery?.queryZombiesInRadiusWithDistance(x, y, radius) ?? [],
     });
   }
 
@@ -483,21 +454,11 @@ export class Projectile extends Container {
   private createSludgePool(): void {
     if (!this.parent) return;
 
-    // Scale pool radius with upgrade level - SMALL pools for path coverage
-    // Level 1: 35px, Level 2: 38px, Level 3: 41px, Level 4: 44px, Level 5: 47px
-    const baseRadius = 35;
-    const radiusPerLevel = 3;
-    const poolRadius = baseRadius + (this.upgradeLevel - 1) * radiusPerLevel;
-
-    // Calculate slow percentage based on upgrade level
-    // Level 1: 10%, Level 2: 17.5%, Level 3: 25%, Level 4: 32.5%, Level 5: 40%
-    const slowPercent = 0.1 + (this.upgradeLevel - 1) * 0.075;
-
-    // Calculate pool duration based on upgrade level
-    // Level 1: 4s, Level 2: 5s, Level 3: 5s, Level 4: 6s, Level 5: 7s
-    const baseDuration = 4000;
-    const durationPerLevel = [0, 1000, 1000, 2000, 3000]; // Cumulative
-    const poolDuration = baseDuration + (durationPerLevel[this.upgradeLevel - 1] || 0);
+    const {
+      radius: poolRadius,
+      slow: slowPercent,
+      durationMs: poolDuration,
+    } = sludgePoolStats(this.upgradeLevel);
 
     // Create the animated sludge pool effect
     const sludgePool = new SludgePoolEffect(
@@ -506,7 +467,8 @@ export class Projectile extends Container {
       poolRadius,
       this.upgradeLevel,
       poolDuration,
-      slowPercent
+      slowPercent,
+      this.damage
     );
 
     this.parent.addChild(sludgePool);
