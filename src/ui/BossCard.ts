@@ -11,7 +11,7 @@ const Y = 92;
 const HEIGHT = 128;
 const TEXT_X = 292;
 const IN_SEC = 0.32;
-const HOLD_SEC = 4.6;
+const HOLD_SEC = 3.2;
 const OUT_SEC = 0.4;
 
 /** A still of a named boss, feet at (0, 0), `scale` times its size on the map. */
@@ -68,7 +68,7 @@ export class BossCard extends UIComponent {
 
     const name = MetalUI.createStencilText(boss.name, { fontSize: 50, fill: boss.color });
     name.position.set(TEXT_X, 8);
-    const hint = MetalUI.createText(boss.hint, 22, UI_COLORS.TEXT, '600', WIDTH - TEXT_X - 130);
+    const hint = MetalUI.createText(boss.hint, 22, UI_COLORS.TEXT, '600', WIDTH - TEXT_X - 96);
     hint.position.set(TEXT_X, 66);
     card.addChild(name, hint);
 

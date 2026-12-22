@@ -152,11 +152,20 @@ export function createUI(
     if (pausedHere) {
       timeControlManager.pause();
     }
-    settingsPanel.open(() => {
+    const resume = (): void => {
       if (pausedHere && timeControlManager.getIsPaused()) {
         timeControlManager.resume();
       }
-    });
+    };
+    const leave = (): void => {
+      cancelPlacementForAbility(gameManager, towerShop, timeControlManager);
+      gameManager.leaveRun();
+      waveBanner.dismiss();
+      bossCard.dismiss();
+      tips.stop();
+      uiManager.setState(GameConfig.GAME_STATES.MAIN_MENU);
+    };
+    settingsPanel.open(resume, inGame ? leave : null);
   };
 
   const towerShop = new TowerShop(towerManager, gameManager.getSoundManager(), openSettings);
@@ -255,6 +264,10 @@ export function createUI(
   const eventBus = gameManager.getEventBus();
 
   // UI reactions via typed EventBus (no GameManager callback setters)
+  // A pause ends with the next level or wave: sending one while paused looked like a dead button
+  eventBus.on(GameEvents.RUN_START, () => timeControlManager.resume());
+  eventBus.on(GameEvents.WAVE_START, () => timeControlManager.resume());
+
   eventBus.on(GameEvents.MONEY_EARNED, amount => {
     moneyAnimation.showMoneyGain(amount);
   });

@@ -34,6 +34,7 @@ export const CONTROLS: ReadonlyArray<readonly [string, string]> = [
 const PANEL_W = 580;
 const PANEL_H = 660;
 const PAD = 44;
+const FOOT_W = 236;
 const SLIDER_W = 290;
 const SLIDER_H = 10;
 
@@ -56,6 +57,11 @@ export class SettingsPanel extends UIComponent {
   private volumeText!: Text;
   private soundButton: (Container & { labelText: Text }) | null = null;
   private dragging = false;
+  private closeButton!: Container;
+  private leaveButton!: Container & { labelText: Text };
+  /** Set while a level is being played: drops it and goes back to the menu. */
+  private onLeave: (() => void) | null = null;
+  private leaveArmed = false;
 
   constructor(sound: SettingsSound | null) {
     super();
@@ -65,8 +71,10 @@ export class SettingsPanel extends UIComponent {
     this.sound?.onMuteChange(() => this.refresh());
   }
 
-  public open(onClose?: () => void): void {
+  public open(onClose?: () => void, onLeave: (() => void) | null = null): void {
     this.onCloseCallback = onClose ?? null;
+    this.onLeave = onLeave;
+    this.leaveArmed = false;
     this.refresh();
     this.visible = true;
   }
@@ -141,15 +149,35 @@ export class SettingsPanel extends UIComponent {
       y += 25;
     }
 
-    const closeButton = MetalUI.createMetalButton({
+    this.closeButton = MetalUI.createMetalButton({
       label: 'CLOSE',
       variant: 'ready',
-      width: 200,
+      width: FOOT_W,
       height: 48,
       onClick: () => this.close(),
     });
-    closeButton.position.set((PANEL_W - 200) / 2, PANEL_H - 72);
-    panel.addChild(closeButton);
+    this.leaveButton = MetalUI.createMetalButton({
+      label: 'LEAVE LEVEL',
+      variant: 'danger',
+      width: FOOT_W,
+      height: 48,
+      fontSize: 20,
+      onClick: () => this.leave(),
+    });
+    this.leaveButton.position.set(PAD, PANEL_H - 72);
+    panel.addChild(this.closeButton, this.leaveButton);
+  }
+
+  /** Asks once more on the button itself, since the run is lost. */
+  private leave(): void {
+    if (!this.leaveArmed) {
+      this.leaveArmed = true;
+      this.refresh();
+      return;
+    }
+    const callback = this.onLeave;
+    this.close();
+    callback?.();
   }
 
   private buildSlider(parent: Container, x: number, y: number): void {
@@ -203,6 +231,13 @@ export class SettingsPanel extends UIComponent {
   }
 
   private refresh(): void {
+    const inLevel = this.onLeave !== null;
+    this.leaveButton.visible = inLevel;
+    this.leaveButton.labelText.text = this.leaveArmed ? 'SURE? PRESS AGAIN' : 'LEAVE LEVEL';
+    this.closeButton.position.set(
+      inLevel ? PANEL_W - PAD - FOOT_W : (PANEL_W - FOOT_W) / 2,
+      PANEL_H - 72
+    );
     const volume = this.sound?.getVolume() ?? 0;
     const muted = this.sound?.isMuted() ?? true;
     this.knob.x = volume * SLIDER_W;

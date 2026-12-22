@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HasWaypoints } from '../src/types/zombie-waypoints';
 
 // Minimal Pixi stand-ins with the bits Zombie touches (transform points, children, events)
 vi.mock('pixi.js', () => {
@@ -52,6 +53,12 @@ vi.mock('pixi.js', () => {
     rect() {
       return this;
     }
+    circle() {
+      return this;
+    }
+    stroke() {
+      return this;
+    }
     fill() {
       return this;
     }
@@ -76,6 +83,7 @@ vi.mock('../src/renderers/zombies', () => ({
 
 const { BOSSES } = await import('../src/config/bosses');
 const { NamedBossZombie } = await import('../src/objects/zombies/NamedBossZombie');
+const { FastZombie } = await import('../src/objects/zombies/FastZombie');
 const { EventBus } = await import('../src/utils/EventBus');
 
 describe('named boss on the map', () => {
@@ -103,5 +111,25 @@ describe('named boss on the map', () => {
     expect(boss.isCloaked()).toBe(true);
     boss.takeDamage(1, 'Flame');
     expect(boss.isCloaked()).toBe(false);
+  });
+
+  it('gets round every corner, however long the frames are', () => {
+    for (const frameMs of [16, 133, 160, 400]) {
+      const runner = new FastZombie(0, 0, 9);
+      runner.init(0, 0, 9);
+      (runner as unknown as HasWaypoints).waypoints = [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 60 },
+        { x: 130, y: 60 },
+        { x: 130, y: 200 },
+      ];
+      let ms = 0;
+      while (!runner.hasReachedEnd() && ms < 120_000) {
+        runner.update(frameMs);
+        ms += frameMs;
+      }
+      expect(runner.hasReachedEnd(), `${frameMs} ms frames`).toBe(true);
+    }
   });
 });

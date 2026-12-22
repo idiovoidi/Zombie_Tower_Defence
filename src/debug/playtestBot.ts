@@ -860,7 +860,7 @@ export class PlaytestBot {
     }
     await sleep(100);
     const moneyBefore = gm.getMoney();
-    const clicked = await this.clickButton(/^REPAIR/);
+    const clicked = await this.clickButton(/^REPAIR/, this.ctx.ui.towerInfoPanel);
     if (clicked && gm.getMoney() < moneyBefore) {
       this.repairs++;
       if (hurt.isWrecked()) {
@@ -1086,6 +1086,9 @@ export class PlaytestBot {
     if (await this.repairOne(hurt)) {
       return 'repaired';
     }
+    if (hurt.destroyed) {
+      return 'failed'; // the level ended while the bot was busy
+    }
     this.skip(
       hurt,
       `could not repair ${hurt.getType()} at ${Math.round(hurt.x)},${Math.round(hurt.y)}`
@@ -1099,6 +1102,9 @@ export class PlaytestBot {
 
   /** Leave a move alone for 20 s after it failed, and note why (once per kind of failure). */
   private skip(key: Tower | string, why: string): void {
+    if (!this.inPlay()) {
+      return; // the level ended while the bot was busy
+    }
     this.skipUntil.set(key, performance.now() + 20000);
     this.note(why.replace(/ at -?\d+,-?\d+/, ''), true);
     this.note(`${why} (${this.where()})`);
@@ -1137,7 +1143,7 @@ export class PlaytestBot {
     }
     const t = choice.tower;
     const from = `${t.getType()} L${t.getUpgradeLevel()}`;
-    if (!(await this.upgradeOne(t, choice.path))) {
+    if (!(await this.upgradeOne(t, choice.path)) && !t.destroyed) {
       const to = choice.path ? ` to ${choice.path}` : '';
       this.skip(t, `could not upgrade ${from}${to} at ${Math.round(t.x)},${Math.round(t.y)}`);
     }

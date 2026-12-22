@@ -354,7 +354,7 @@ export class MapEditorScreen extends UIComponent {
       this.markChanged();
     });
 
-    this.metaText.position.set(left, 226);
+    this.metaText.position.set(left, 219);
     this.addChild(this.metaText);
     this.buildControls.push(this.metaText);
 

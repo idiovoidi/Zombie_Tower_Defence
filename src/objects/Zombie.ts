@@ -39,6 +39,9 @@ import {
   getSwayAmplitude,
 } from './zombies/ZombieTypeTraits';
 
+/** Close enough to a corner (px) to turn for the next one. */
+const WAYPOINT_REACH = 5;
+
 export class Zombie extends GameObject {
   private type: string;
   private speed = 0;
@@ -441,40 +444,39 @@ export class Zombie extends GameObject {
       return;
     }
 
-    const target = this.waypoints[this.currentWaypointIndex];
-
-    // Calculate direction vector
-    const dx = target.x - this.position.x;
-    const dy = target.y - this.position.y;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-
-    // If we've reached the waypoint, move to the next one
-    if (distance < 5) {
-      this.currentWaypointIndex++;
-      return;
+    // Walk this frame's whole distance, carrying on round corners. A long frame at 4x speed is
+    // tens of pixels, which used to hop back and forth over a corner and never get past it.
+    const dt = deltaTime / 1000;
+    let left = this.speed * dt;
+    let dirX = 0;
+    let dirY = 0;
+    while (this.currentWaypointIndex < this.waypoints.length) {
+      const target = this.waypoints[this.currentWaypointIndex];
+      const dx = target.x - this.position.x;
+      const dy = target.y - this.position.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance < WAYPOINT_REACH) {
+        this.currentWaypointIndex++;
+        continue;
+      }
+      dirX = dx / distance;
+      dirY = dy / distance;
+      const stride = Math.min(left, distance);
+      this.position.x += dirX * stride;
+      this.position.y += dirY * stride;
+      left -= stride;
+      if (left <= 0) {
+        break;
+      }
     }
 
-    // Normalize direction and apply speed
-    const normalizedDx = dx / distance;
-    const normalizedDy = dy / distance;
-
-    // Calculate movement for this frame (speed is in pixels per second)
-    const moveX = normalizedDx * this.speed * (deltaTime / 1000);
-    const moveY = normalizedDy * this.speed * (deltaTime / 1000);
-
-    // Irregular limp lean (eased random targets) instead of a sine weave
-    const dt = deltaTime / 1000;
-    const staggerLean = this.lateralStagger.update(dt, getSwayAmplitude(this.type));
-
-    // Lateral offset perpendicular to movement direction
-    const perpX = -normalizedDy;
-    const perpY = normalizedDx;
-
-    this.position.x += moveX + perpX * staggerLean * dt;
-    this.position.y += moveY + perpY * staggerLean * dt;
+    // Irregular limp lean (eased random targets), sideways to the way it is walking
+    const lean = this.lateralStagger.update(dt, getSwayAmplitude(this.type)) * dt;
+    this.position.x -= dirY * lean;
+    this.position.y += dirX * lean;
 
     // Render-only lane offset (pivot shifts the sprite, not the logical position)
-    const lane = this.lane.update(normalizedDx, normalizedDy, dt);
+    const lane = this.lane.update(dirX, dirY, dt);
     this.pivot.set(-lane.x, -lane.y);
 
     // Update transform component to stay in sync

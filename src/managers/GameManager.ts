@@ -631,6 +631,13 @@ export class GameManager {
     }
   }
 
+  /** Give up the level being played: nothing is won, lost or recorded. */
+  public leaveRun(): void {
+    this.currentState = GameConfig.GAME_STATES.MAIN_MENU;
+    this.cleanupWaveObjects();
+    this.clearGameState();
+  }
+
   public getCurrentState(): string {
     return this.currentState;
   }
