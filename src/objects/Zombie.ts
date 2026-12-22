@@ -190,7 +190,7 @@ export class Zombie extends GameObject {
     this.addComponent(this.limbState);
 
     const stats = zombieType(this.type);
-    this.baseSpeed = stats.speed;
+    this.baseSpeed = ZombieStats.getSpeed(this.type);
     this.reward = stats.reward;
     this.damage = stats.campDamage;
 

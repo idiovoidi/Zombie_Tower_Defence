@@ -1,4 +1,5 @@
 import type { BossId } from '../config/bosses';
+import { DAILY_WAVES } from '../config/daily';
 import { GameConfig } from '../config/gameConfig';
 import { LEVEL_THEMES, levelThreat } from '../config/levelThemes';
 import { zombieType } from '../config/zombieTypes';
@@ -65,6 +66,22 @@ export function syncGameHud(gameManager: GameManager, ui: HudParts): void {
 function briefLevel(gameManager: GameManager, ui: HudParts): void {
   const level = gameManager.getCurrentLevel();
   if (!level) {
+    return;
+  }
+  const daily = gameManager.getDaily();
+  if (daily) {
+    const [bad, good] = daily.twists;
+    const signature = LEVEL_THEMES[daily.sector]?.signature ?? GameConfig.ZOMBIE_TYPES.BASIC;
+    ui.towerShop.setBriefing({
+      levelName: level.name,
+      levelLine: `DAILY, ${DAILY_WAVES} WAVES`,
+      threat: `${bad.line} ${good.line}`,
+      signature,
+    });
+    ui.waveBanner.announce(
+      { title: `${bad.name}, ${good.name}`, subtitle: `${bad.line} ${good.line}`, tone: 'normal' },
+      4
+    );
     return;
   }
   const waves = level.totalWaves === undefined ? 'ENDLESS' : `${level.totalWaves} WAVES`;

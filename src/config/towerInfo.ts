@@ -16,7 +16,7 @@ const TOWER_INFO: Readonly<Record<string, TowerInfo>> = {
   [T.GRENADE]: { name: 'Grenade', role: 'Blasts a whole pack' },
   [T.TESLA]: { name: 'Tesla', role: 'Lightning jumps and stuns' },
   [T.SLUDGE]: { name: 'Sludge', role: 'Slows everything in it' },
-  [T.FLOODLIGHT]: { name: 'Floodlight', role: 'Lights zombies, boosts towers' },
+  [T.FLOODLIGHT]: { name: 'Floodlight', role: 'Finds hidden, boosts guns' },
 };
 
 /** Shop order; hotkeys 1-8 follow it. */

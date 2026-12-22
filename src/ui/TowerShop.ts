@@ -299,8 +299,9 @@ export class TowerShop extends UIComponent {
   public refreshCosts(): void {
     for (const [type, row] of this.rows) {
       const cost = this.towerManager.getTowerCost(type);
-      row.costText.text = `$${cost}`;
-      row.affordable = this.money >= cost;
+      const block = this.towerManager.getBuildBlock(type);
+      row.costText.text = block ?? `$${cost}`;
+      row.affordable = !block && this.money >= cost;
       row.cursor = row.affordable ? 'pointer' : 'not-allowed';
       row.paint();
     }

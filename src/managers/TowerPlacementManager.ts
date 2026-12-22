@@ -39,6 +39,9 @@ export class TowerPlacementManager {
 
   // Start placement mode with selected tower type
   public startPlacement(towerType: string): void {
+    if (this.towerManager.getBuildBlock(towerType)) {
+      return;
+    }
     this.selectedTowerType = towerType;
     this.isPlacementMode = true;
     this.createGhostTower(towerType);
@@ -171,7 +174,7 @@ export class TowerPlacementManager {
     if (!this.isPlacementMode || !this.selectedTowerType) {
       return null;
     }
-    if (!this.isValidPlacement(x, y)) {
+    if (!this.isValidPlacement(x, y) || this.towerManager.getBuildBlock(this.selectedTowerType)) {
       return null;
     }
 

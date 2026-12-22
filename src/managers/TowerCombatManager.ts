@@ -31,6 +31,8 @@ export class TowerCombatManager implements ZombieSpatialQuery {
   private towers: Tower[] = [];
   private zombies: Zombie[] = [];
   private projectileManager: ProjectileManager | null = null;
+  /** Extra fire rate for every tower (a daily twist). */
+  private rapid = 0;
   private zombieGrid: SpatialGrid<Zombie & { [key: string]: unknown }>;
   private eventBus: EventBus;
 
@@ -181,6 +183,10 @@ export class TowerCombatManager implements ZombieSpatialQuery {
     }
   }
 
+  public setRapid(rapid: number): void {
+    this.rapid = rapid;
+  }
+
   /** Towers beside a working Floodlight fire faster. */
   private shareLight(): void {
     const lights = this.towers
@@ -189,7 +195,8 @@ export class TowerCombatManager implements ZombieSpatialQuery {
       .map(t => ({ x: t.x, y: t.y, stats: t.lightStats() }));
     for (const tower of this.towers) {
       if (!(tower instanceof FloodlightTower)) {
-        tower.setBoost(boostAt(tower, lights));
+        const light = boostAt(tower, lights);
+        tower.setBoost(this.rapid + light, light > 0);
       }
     }
   }

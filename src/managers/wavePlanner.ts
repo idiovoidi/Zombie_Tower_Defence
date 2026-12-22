@@ -1,4 +1,5 @@
 import type { BossId } from '../config/bosses';
+import type { DailyWaves } from '../config/daily';
 import { GameConfig } from '../config/gameConfig';
 import {
   ENDLESS_BLOCK,
@@ -43,6 +44,9 @@ const T = GameConfig.ZOMBIE_TYPES;
 /** A set-piece costs this much more than an ordinary wave. */
 const SPECIAL_BUDGET = 1.25;
 
+/** A daily run meets its set-piece early, before the defence has filled out. */
+const DAILY_PIECE_BUDGET = 0.92;
+
 const WAVE_BUDGET = {
   /** Threat on wave 1. */
   BASE: 7,
@@ -79,6 +83,50 @@ export function planWave(levelId: string, wave: number, pressure = 1): WavePlan 
     return { title: special.title, squads: schedule(parts, wave, rand) };
   }
   return { title: null, squads: schedule(buyRoster(theme, wave, budget, rand), wave, rand) };
+}
+
+/**
+ * A daily run squeezes a sector into fewer waves: its whole roster opens up faster, one of its
+ * set-pieces (or a visiting boss) comes halfway, and its own boss closes it.
+ */
+export function planDailyWave(daily: DailyWaves, wave: number, pressure = 1): WavePlan {
+  const rand = createSeededRandom(hashString(`daily:${daily.date}:${wave}`));
+  const theme = LEVEL_THEMES[daily.sector];
+  const pieces = Object.keys(theme.specials)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const last = pieces[pieces.length - 1];
+  // Halfway between the sector's own pressure and an ordinary one, where it asks for more
+  const own = theme.pressure ?? 1;
+  const budget = waveBudget(wave, pressure * Math.min(own, (1 + own) / 2));
+  if (wave >= daily.waves) {
+    const special = theme.specials[last];
+    const share = (special.budget ?? SPECIAL_BUDGET) * DAILY_PIECE_BUDGET;
+    const parts = buySpecial(special, budget * share);
+    return { title: special.title, squads: schedule(parts, wave, rand) };
+  }
+  if (wave === Math.floor(daily.waves / 2)) {
+    if (daily.visitor) {
+      const parts = buySpecial(
+        {
+          title: '',
+          parts: [
+            { type: T.BOSS, count: 1, boss: daily.visitor },
+            { type: T.BASIC, share: 1 },
+          ],
+        },
+        budget
+      );
+      return { title: 'UNINVITED GUEST', squads: schedule(parts, wave, rand) };
+    }
+    const special = theme.specials[pieces[0]];
+    return {
+      title: special.title,
+      squads: schedule(buySpecial(special, budget * DAILY_PIECE_BUDGET), wave, rand),
+    };
+  }
+  const sectorWave = Math.ceil((wave / daily.waves) * last);
+  return { title: null, squads: schedule(buyRoster(theme, sectorWave, budget, rand), wave, rand) };
 }
 
 function planEndlessWave(wave: number, pressure: number, rand: () => number): WavePlan {

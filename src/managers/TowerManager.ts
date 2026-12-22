@@ -11,12 +11,20 @@ import {
 } from '../config/towerConstants';
 import { debugMul, debugMulFloor } from '../debug/debugScale';
 
+/** What a daily challenge forbids. */
+interface BuildLimits {
+  banned: string | null;
+  maxTowers: number | null;
+}
+
 export class TowerManager {
   private static instance: TowerManager | null = null;
   private towerData: Map<string, TowerStats>;
   /** Multiplier on build cost, e.g. 0.9 for a 10% camp discount. */
   private costMultiplier = 1;
   private countOwned: (type: string) => number = () => 0;
+  private countAll: () => number = () => 0;
+  private limits: BuildLimits = { banned: null, maxTowers: null };
 
   public constructor() {
     this.towerData = new Map<string, TowerStats>();
@@ -96,8 +104,22 @@ export class TowerManager {
   }
 
   /** Lets prices follow how many of a type already stand on the map. */
-  public setOwnedCounter(count: (type: string) => number): void {
+  public setOwnedCounter(count: (type: string) => number, all: () => number = () => 0): void {
     this.countOwned = count;
+    this.countAll = all;
+  }
+
+  public setBuildLimits(limits: BuildLimits): void {
+    this.limits = limits;
+  }
+
+  /** Why another tower of this type can't be built now, in a word for the shop (null = it can). */
+  public getBuildBlock(type: string): 'NONE LEFT' | 'FULL' | null {
+    const { banned, maxTowers } = this.limits;
+    if (type === banned) {
+      return 'NONE LEFT';
+    }
+    return maxTowers !== null && this.countAll() >= maxTowers ? 'FULL' : null;
   }
 
   /** Set by the camp's Workshop. */

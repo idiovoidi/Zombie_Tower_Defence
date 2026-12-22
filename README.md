@@ -29,6 +29,12 @@ zombies across eleven sectors, from Training Grounds to Endless Siege, or on map
 Stalkers stay hidden until a Floodlight, slime or a tower close by gives them away. The Floodlight
 never shoots, but the towers beside it fire faster.
 
+### Daily challenge
+
+One short run a day: twelve waves on one of the sectors, with a twist that hurts and one that helps.
+The date decides everything, so everyone gets the same one. Camp upgrades don't count, the campaign
+save is left alone, and your best score for each day stays on your device.
+
 ### Bosses
 
 Every sector ends on a boss with a move of its own. A circle fills on the ground while it winds up:
@@ -86,6 +92,8 @@ Where things live:
 | Waves of each sector | `src/config/levelThemes.ts` |
 | Bosses and their moves | `src/config/bosses.ts`, `src/objects/zombies/BossBrain.ts` |
 | Combos | `src/config/combos.ts` |
+| Floodlight | `src/config/floodlight.ts` |
+| Daily challenge | `src/config/daily.ts`, `src/managers/dailyChallenge.ts` |
 | Prices and bonuses | `src/config/balanceConstants.ts`, `src/config/towerConstants.ts` |
 | Look of each map | `src/renderers/map/mapThemes.ts` |
 | Tower art | `src/renderers/towers/towerArt.ts` |

@@ -33,6 +33,7 @@ import { DebugUtils } from '../utils/DebugUtils';
 import { GameEvents } from '../utils/EventBus';
 import { PlayerPrefs } from '../utils/PlayerPrefs';
 import { VisualEffects } from '../utils/VisualEffects';
+import { setUpDaily } from './dailySetup';
 import { bindGameHud, canAffordSelectedTower } from './hud';
 
 /** Picking a call-in drops any tower being placed (one thing follows the mouse at a time). */
@@ -189,10 +190,6 @@ export function createUI(
   uiManager.registerComponent('timeControlUI', timeControlUI);
 
   mainMenu.setSettingsCallback(openSettings);
-  mainMenu.setProgressProvider(() => ({
-    ...menuProgress(gameManager.getLevelManager()),
-    starsFree: gameManager.getCampUpgradeManager().getStarsFree(),
-  }));
 
   const debugTestUIManager = new DebugTestUIManager(app);
   debugTestUIManager.initialize(gameManager, gameManager.getWaveManager());
@@ -242,6 +239,17 @@ export function createUI(
   mainMenu.setCampCallback(openCamp);
   levelSelectMenu.setCampCallback(openCamp);
   victoryScreen.setCampCallback(openCamp);
+
+  const daily = setUpDaily(gameManager, uiManager, () => {
+    gameOverScreen.hide();
+    victoryScreen.hide();
+  });
+  mainMenu.setDailyCallback(daily.open);
+  mainMenu.setProgressProvider(() => ({
+    ...menuProgress(gameManager.getLevelManager()),
+    starsFree: gameManager.getCampUpgradeManager().getStarsFree(),
+    daily: daily.menuLine(),
+  }));
 
   const moneyAnimation = new MoneyAnimation(app.stage);
   const eventBus = gameManager.getEventBus();
@@ -401,6 +409,12 @@ export function createUI(
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || settingsPanel.isOpen()) {
       return;
     }
+    if (daily.screen.isOpen()) {
+      if (daily.screen.handleKey(event.key)) {
+        event.preventDefault();
+      }
+      return;
+    }
     if (campScreen.isOpen()) {
       if (campScreen.handleKey(event.key)) {
         event.preventDefault();
@@ -548,6 +562,8 @@ export function createUI(
   });
 
   // Registered last so they draw above every other screen
+  uiManager.registerComponent('dailyScreen', daily.screen);
+  uiManager.registerComponent('dailyEndScreen', daily.endScreen);
   uiManager.registerComponent('campScreen', campScreen);
   uiManager.registerComponent('settingsPanel', settingsPanel);
 

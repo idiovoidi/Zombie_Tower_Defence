@@ -1,3 +1,4 @@
+import { DAILY_LEVEL_ID } from '../config/daily';
 import { DebugConstants } from '../config/debugConstants';
 import { CampaignProgress } from './CampaignProgress';
 import type { MapManager } from './MapManager';
@@ -32,6 +33,11 @@ export const CAMPAIGN_ORDER: readonly string[] = [
   'level6',
   'level8',
 ];
+
+/** Custom maps and the daily run: playable, but no part of the campaign. */
+function isSideLevel(id: string): boolean {
+  return id.startsWith('custom_') || id === DAILY_LEVEL_ID;
+}
 
 function campaignRank(id: string): number {
   const index = CAMPAIGN_ORDER.indexOf(id);
@@ -262,7 +268,7 @@ export class LevelManager {
   /** Every built-in campaign level, locked or not, in play order (for level-select display). */
   public getAllCampaignLevels(): LevelData[] {
     return Array.from(this.levels.values())
-      .filter(level => !level.id.startsWith('custom_'))
+      .filter(level => !isSideLevel(level.id))
       .sort((a, b) => campaignRank(a.id) - campaignRank(b.id));
   }
 
@@ -281,7 +287,7 @@ export class LevelManager {
 
   /** Built-in campaign levels only (excludes custom_* ids). */
   public getCampaignLevels(): LevelData[] {
-    return this.getAvailableLevels().filter(level => !level.id.startsWith('custom_'));
+    return this.getAvailableLevels().filter(level => !isSideLevel(level.id));
   }
 
   public getCustomLevels(): LevelData[] {

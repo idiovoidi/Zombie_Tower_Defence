@@ -10,10 +10,21 @@ import { debugMulFloor } from '../debug/debugScale';
 export class ZombieStats {
   /** Extra health per wave after the first, for the current run (0.2 = +20% per wave). */
   private static waveHealthGrowth = 0;
+  /** A daily twist on every zombie of the run. */
+  private static twist = { health: 1, speed: 1 };
 
   /** Set by the game at the start of a run from the level's difficulty. */
   public static setWaveHealthGrowth(growth: number): void {
     ZombieStats.waveHealthGrowth = Math.max(0, growth);
+  }
+
+  public static setTwist(health: number, speed: number): void {
+    ZombieStats.twist = { health, speed };
+  }
+
+  /** Walking speed of a type in this run. */
+  public static getSpeed(type: string): number {
+    return zombieType(type).speed * ZombieStats.twist.speed;
   }
 
   public static getWaveHealthGrowth(): number {
@@ -29,7 +40,7 @@ export class ZombieStats {
     // Scale health based on wave: a little flat growth, plus the run's per-wave growth so late
     // waves keep pace with a fully built defence (see WaveManager.FINAL_WAVE_TOUGHNESS)
     const growth = 1 + ZombieStats.waveHealthGrowth * Math.max(0, wave - 1);
-    const health = Math.floor((baseHealth + wave * 15) * growth);
+    const health = Math.floor((baseHealth + wave * 15) * growth * ZombieStats.twist.health);
     return Math.max(1, debugMulFloor(health, DebugConstants.ZOMBIE_HEALTH_MULTIPLIER));
   }
 }

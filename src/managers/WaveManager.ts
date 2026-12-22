@@ -1,3 +1,4 @@
+import type { DailyWaves } from '../config/daily';
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import {
@@ -8,7 +9,15 @@ import {
 } from '../config/waveTable';
 import { createSeededRandom } from '../utils/seededRandom';
 import { ZombieStats } from '../utils/ZombieStats';
-import { countByType, hasLevelPlan, planWave, type Squad, type TypeCount } from './wavePlanner';
+import {
+  countByType,
+  hasLevelPlan,
+  planDailyWave,
+  planWave,
+  type Squad,
+  type TypeCount,
+  type WavePlan,
+} from './wavePlanner';
 
 export type { ZombieGroup };
 
@@ -71,6 +80,8 @@ export class WaveManager {
   private baseDifficulty = 1.0;
   /** Campaign level whose plan is running, or null for the shared wave table. */
   private planLevel: string | null = null;
+  /** The daily run in progress; it wins over planLevel. */
+  private daily: DailyWaves | null = null;
 
   constructor() {
     this.currentWave = 1;
@@ -147,21 +158,29 @@ export class WaveManager {
   /** Follow a campaign level's own waves (anything else falls back to the shared table). */
   public setLevel(levelId: string | null): void {
     this.planLevel = levelId !== null && hasLevelPlan(levelId) ? levelId : null;
+    this.daily = null;
+  }
+
+  /** Follow the daily challenge's waves. */
+  public setDaily(daily: DailyWaves): void {
+    this.daily = daily;
+  }
+
+  private plan(wave: number): WavePlan | null {
+    if (this.daily) {
+      return planDailyWave(this.daily, wave, this.baseDifficulty);
+    }
+    return this.planLevel === null ? null : planWave(this.planLevel, wave, this.baseDifficulty);
   }
 
   /** The packs of a wave, in spawn order, with their timing. */
   public getSquads(wave: number): Squad[] {
-    if (this.planLevel !== null) {
-      return planWave(this.planLevel, wave, this.baseDifficulty).squads;
-    }
-    return this.squadsFromTable(wave);
+    return this.plan(wave)?.squads ?? this.squadsFromTable(wave);
   }
 
   /** Name of a set-piece wave, if this is one. */
   public getWaveTitle(wave: number): string | null {
-    return this.planLevel === null
-      ? null
-      : planWave(this.planLevel, wave, this.baseDifficulty).title;
+    return this.plan(wave)?.title ?? null;
   }
 
   /** How many of each type a wave brings, as they will actually spawn. */

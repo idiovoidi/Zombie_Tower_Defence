@@ -519,11 +519,14 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   }
 
   /** Light from a Floodlight beside it: faster shots and a little lamp on its shoulder. */
-  public setBoost(boost: number): void {
-    if (boost === this.boost) {
+  public setBoost(boost: number, lit = boost > 0): void {
+    if (boost === this.boost && lit === (this.boostBadge?.visible ?? false)) {
       return;
     }
     this.boost = boost;
+    if (!lit && !this.boostBadge) {
+      return;
+    }
     if (!this.boostBadge) {
       const badge = new Graphics();
       for (const y of [3, -3]) {
@@ -534,7 +537,7 @@ export class Tower extends GameObject implements ITower, TowerEffects {
       this.addChild(badge);
       this.boostBadge = badge;
     }
-    this.boostBadge.visible = boost > 0;
+    this.boostBadge.visible = lit;
   }
 
   // Shoot at a target

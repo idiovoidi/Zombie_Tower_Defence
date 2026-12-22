@@ -19,6 +19,7 @@ import {
 } from '../../src/config/balanceConstants';
 import { BOSSES, type BossId } from '../../src/config/bosses';
 import { CLOAK, COMBOS, comboFor, hitMultiplier, litMultiplier } from '../../src/config/combos';
+import { type DailyChallenge, PLAIN_RULES } from '../../src/config/daily';
 import { boostAt, FLOODLIGHT, floodlightStats } from '../../src/config/floodlight';
 import { GameConfig } from '../../src/config/gameConfig';
 import {
@@ -41,6 +42,7 @@ import {
   pickSpecialty,
   statsAt,
 } from '../../src/debug/buildValue';
+import { dailyWaves } from '../../src/managers/dailyLevel';
 import { towerRepairCost } from '../../src/managers/EconomyState';
 import type { LevelData } from '../../src/managers/LevelManager';
 import { MapManager } from '../../src/managers/MapManager';
@@ -212,6 +214,8 @@ export interface SimOptions {
   spotChoice: number;
   /** Extra starting money (for "how much slack is there" checks). */
   moneyDelta?: number;
+  /** Play this day's challenge (pass the level dailyLevel makes from it). */
+  daily?: DailyChallenge;
   /** Most towers the player will build (default: as many as fit). */
   maxTowers?: number;
   /** Highest level the player upgrades to (default: max). */
@@ -297,8 +301,11 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
     opts.healthGrowth ?? WaveManager.healthGrowthPerWave(level.difficulty, level.totalWaves)
   );
   const waves = new WaveManager();
-  waves.setBaseDifficulty(WaveManager.DIFFICULTY_SCALE[level.difficulty]);
+  const rules = opts.daily?.rules ?? PLAIN_RULES;
+  waves.setBaseDifficulty(WaveManager.DIFFICULTY_SCALE[level.difficulty] * rules.crowd);
   waves.setLevel(level.id);
+  if (opts.daily) waves.setDaily(dailyWaves(opts.daily));
+  ZombieStats.setTwist(rules.zombieHealth, rules.zombieSpeed);
   const totalWaves = level.totalWaves ?? 30;
   const siege = new TowerSiegeManager(EventBus.getInstance());
 
@@ -370,9 +377,12 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       }
       const options: Option[] = [];
       for (const type of SIM_TOWER_TYPES) {
-        if (towers.length >= (opts.maxTowers ?? Number.POSITIVE_INFINITY)) break;
+        if (type === rules.banned) continue;
+        if (towers.length >= Math.min(opts.maxTowers ?? 99, rules.maxTowers ?? 99)) break;
         if (opts.types && !opts.types.includes(type)) continue;
-        const cost = priceForCopy(getTowerStats(type)?.cost ?? 0, typeCount(type));
+        const cost = Math.floor(
+          priceForCopy(getTowerStats(type)?.cost ?? 0, typeCount(type)) * rules.prices
+        );
         const ranked = topFree(type, opts.spotChoice);
         if (ranked.length === 0) continue;
         const pick = { ...ranked[Math.floor(rng() * ranked.length)] };
@@ -577,7 +587,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
         type,
         hp,
         hp,
-        zombieType(type).speed * (bossId ? BOSSES[bossId].speed : 0.85 + rng() * 0.3),
+        ZombieStats.getSpeed(type) * (bossId ? BOSSES[bossId].speed : 0.85 + rng() * 0.3),
         route,
         rng
       );
@@ -692,7 +702,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
           tw.cooldown = Math.max(tw.cooldown, 0);
           continue;
         }
-        tw.cooldown += 1000 / (tw.fireRate * (1 + boostAt(tw.position, lights)));
+        tw.cooldown += 1000 / (tw.fireRate * (1 + rules.rapid + boostAt(tw.position, lights)));
         switch (tw.type) {
           case 'Tesla': {
             const jumps = Math.max(1, tw.level + (tw.specialty?.extraChain ?? 0));
@@ -758,7 +768,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       for (const z of zombies) {
         if (!z.dead && z.health <= 0) {
           z.dead = true;
-          money += zombieType(z.type).reward;
+          money += Math.round(zombieType(z.type).reward * rules.bounty);
           killed++;
           corpses.push({ x: z.position.x, y: z.position.y });
         }
@@ -790,6 +800,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   }
 
   ZombieStats.setWaveHealthGrowth(previousGrowth);
+  ZombieStats.setTwist(1, 1);
   return {
     levelId: level.id,
     won: lives > 0,

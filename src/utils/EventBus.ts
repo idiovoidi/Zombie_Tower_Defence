@@ -5,6 +5,8 @@
  * Prefer notifications over command-bus patterns.
  */
 
+import type { DailyChallenge, DailyRun } from '../config/daily';
+
 export type EventCallback<T = unknown> = (payload: T) => void;
 
 export interface EventSubscription {
@@ -22,6 +24,7 @@ export const GameEvents = {
   GAME_START: 'game:start',
   GAME_OVER: 'game:over',
   GAME_VICTORY: 'game:victory',
+  DAILY_FINISHED: 'game:daily:finished',
   GAME_PAUSE: 'game:pause',
   GAME_RESUME: 'game:resume',
 
@@ -95,6 +98,7 @@ export type GameEventPayloadMap = {
     /** Stars this win added to the campaign total. */
     starsGained: number;
   };
+  [GameEvents.DAILY_FINISHED]: { challenge: DailyChallenge; run: DailyRun };
   [GameEvents.GAME_PAUSE]: undefined;
   [GameEvents.GAME_RESUME]: undefined;
   [GameEvents.MONEY_EARNED]: number;

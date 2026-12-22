@@ -46,6 +46,10 @@ function trySelectTowerFromHotkey(
     return true;
   }
 
+  if (gameManager.getTowerManager().getBuildBlock(towerType)) {
+    return true;
+  }
+
   if (placementManager.isInPlacementMode()) {
     placementManager.cancelPlacement();
     towerShop.clearSelection();

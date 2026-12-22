@@ -21,6 +21,8 @@ export interface MenuProgress {
   endlessBest: number;
   /** Stars not spent in the camp yet. */
   starsFree?: number;
+  /** One line about today's challenge: its sector, or your best score. */
+  daily?: string;
 }
 
 const PANEL_X = 872;
@@ -37,10 +39,12 @@ export class MainMenu extends UIComponent {
   private readonly nextInfo = MetalUI.createText('', 18, UI_COLORS.TEXT_DIM, '600', INNER);
   private readonly recordText = MetalUI.createText('', 17, UI_COLORS.TEXT_DIM);
   private readonly continueButton: MetalButton;
+  private readonly dailyText = MetalUI.createText('', 16, UI_COLORS.TEXT_DIM);
   private readonly campButton: MetalButton;
   private nextLevelId: string | null = null;
   private onStartCallback: (() => void) | null = null;
   private onContinueCallback: ((levelId: string) => void) | null = null;
+  private onDailyCallback: (() => void) | null = null;
   private onCampCallback: (() => void) | null = null;
   private onMapCreatorCallback: (() => void) | null = null;
   private onSettingsCallback: (() => void) | null = null;
@@ -112,20 +116,23 @@ export class MainMenu extends UIComponent {
       return b;
     };
     this.continueButton = button('CONTINUE', 282, 72, 'ready', () => this.onContinueClicked());
-    button('LEVELS', 380, 52, 'neutral', () => this.onStartCallback?.());
-    this.campButton = button('CAMP', 442, 52, 'neutral', () => this.onCampCallback?.());
-    button('MAP CREATOR', 504, 52, 'neutral', () => this.onMapCreatorCallback?.());
-    button('SETTINGS', 566, 52, 'neutral', () => this.onSettingsCallback?.());
+    const daily = button('DAILY CHALLENGE', 368, 52, 'neutral', () => this.onDailyCallback?.());
+    daily.labelText.style.fill = UI_COLORS.ACCENT;
+    place(this.dailyText, 425);
+    button('LEVELS', 462, 48, 'neutral', () => this.onStartCallback?.());
+    this.campButton = button('CAMP', 518, 48, 'neutral', () => this.onCampCallback?.());
+    button('MAP CREATOR', 574, 48, 'neutral', () => this.onMapCreatorCallback?.());
+    button('SETTINGS', 630, 48, 'neutral', () => this.onSettingsCallback?.());
 
-    place(this.recordText, 648);
+    place(this.recordText, 690);
     place(
       MetalUI.createText(
-        'Enter continue, L levels, C camp, M map creator',
+        'Enter continue, D daily, L levels, C camp, M map creator',
         15,
         UI_COLORS.TEXT_MUTED,
         '400'
       ),
-      h - 48
+      h - 40
     );
   }
 
@@ -190,6 +197,7 @@ export class MainMenu extends UIComponent {
     const free = p.starsFree ?? 0;
     this.campButton.labelText.text = free > 0 ? `CAMP  (${free} TO SPEND)` : 'CAMP';
     this.campButton.labelText.style.fill = free > 0 ? UI_COLORS.ACCENT : UI_COLORS.TEXT;
+    this.dailyText.text = p.daily ?? '';
     this.recordText.text = p.endlessBest > 0 ? `Endless Siege record: wave ${p.endlessBest}` : '';
   }
 
@@ -207,6 +215,9 @@ export class MainMenu extends UIComponent {
       case 'enter':
       case ' ':
         this.onContinueClicked();
+        return true;
+      case 'd':
+        this.onDailyCallback?.();
         return true;
       case 'l':
         this.onStartCallback?.();
@@ -230,6 +241,10 @@ export class MainMenu extends UIComponent {
   /** Starts a level directly (the Continue button). */
   public setContinueCallback(callback: (levelId: string) => void): void {
     this.onContinueCallback = callback;
+  }
+
+  public setDailyCallback(callback: () => void): void {
+    this.onDailyCallback = callback;
   }
 
   public setCampCallback(callback: () => void): void {

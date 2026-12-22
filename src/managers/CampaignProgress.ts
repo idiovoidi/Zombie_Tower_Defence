@@ -31,7 +31,7 @@ function emptyData(): CampaignProgressData {
   return { unlocked: [], completed: [], bestWave: {}, stars: {} };
 }
 
-function defaultStorage(): ProgressStorage | null {
+export function defaultStorage(): ProgressStorage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {

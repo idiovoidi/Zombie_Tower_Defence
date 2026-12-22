@@ -1,5 +1,6 @@
 import { type Application, Container, Graphics } from 'pixi.js';
 import { earlyCallBonus, waveClearBonus } from '../config/balanceConstants';
+import { DAILY_LEVEL_ID, type DailyChallenge, PLAIN_RULES } from '../config/daily';
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
 import { CAMERA, UI_DIMENSIONS } from '../config/visualConstants';
@@ -32,6 +33,7 @@ import { AnalyticsState } from './AnalyticsState';
 import { SoundManager } from './audio/SoundManager';
 import { starsForWin } from './CampaignProgress';
 import { CampUpgradeManager } from './CampUpgradeManager';
+import { dailyLevel, dailyWaves } from './dailyLevel';
 import { EconomyState } from './EconomyState';
 import { trackFrameTelemetry } from './FrameTelemetry';
 import { LevelManager } from './LevelManager';
@@ -98,6 +100,10 @@ export class GameManager {
   private camera: Camera;
   private waveStartLives = 0;
   private awaitingFirstWave = false;
+  /** The daily challenge being played, or null for any other run. */
+  private daily: DailyChallenge | null = null;
+  private wavesCleared = 0;
+  private earlyCash = 0;
   /** Game time since the last wave was cleared. */
   private breakMs = 0;
   /** Lives at the start of the current run (levels differ; used for logs and survival rate). */
@@ -174,10 +180,8 @@ export class GameManager {
     this.levelManager = new LevelManager(this.mapManager);
     // Permanent upgrades bought with the stars LevelManager keeps count of
     this.campUpgradeManager = new CampUpgradeManager(() => this.levelManager.getTotalStars());
-    const applyWorkshop = (): void =>
-      this.towerManager.setCostMultiplier(this.campUpgradeManager.getTowerCostMultiplier());
-    this.campUpgradeManager.onChange(applyWorkshop);
-    applyWorkshop();
+    this.campUpgradeManager.onChange(() => this.applyPrices());
+    this.applyPrices();
 
     this.waveManager = new WaveManager();
     this.zombieManager = new ZombieManager(this.gameContainer, this.waveManager, this.mapManager);
@@ -197,7 +201,10 @@ export class GameManager {
       }
       return near.length;
     });
-    this.towerManager.setOwnedCounter(type => this.towerPlacementManager.countPlaced(type));
+    this.towerManager.setOwnedCounter(
+      type => this.towerPlacementManager.countPlaced(type),
+      () => this.towerPlacementManager.getPlacedTowers().length
+    );
     this.towerCombatManager = new TowerCombatManager(1024, 768, this.eventBus);
     this.sludgePoolManager = new SludgePoolManager();
     this.towerSiegeManager = new TowerSiegeManager(this.eventBus);
@@ -224,10 +231,19 @@ export class GameManager {
       towers: () => this.towerPlacementManager.getPlacedTowers(),
       toughness: () => 1 + ZombieStats.getWaveHealthGrowth() * Math.max(0, this.getWave() - 1),
       visuals: this.abilityVisuals,
-      costMultiplier: () => this.campUpgradeManager.getCallInCostMultiplier(),
-      cooldownMultiplier: () => this.campUpgradeManager.getCallInCooldownMultiplier(),
+      costMultiplier: () =>
+        this.daily?.rules.callIns ?? this.campUpgradeManager.getCallInCostMultiplier(),
+      cooldownMultiplier: () =>
+        this.daily ? 1 : this.campUpgradeManager.getCallInCooldownMultiplier(),
       onUsed: (id, cost) => this.eventBus.emit(GameEvents.ABILITY_USED, { id, cost }),
     });
+  }
+
+  /** Tower prices: the camp's workshop, or the day's twist (a daily run ignores the camp). */
+  private applyPrices(): void {
+    this.towerManager.setCostMultiplier(
+      this.daily?.rules.prices ?? this.campUpgradeManager.getTowerCostMultiplier()
+    );
   }
 
   public getAbilityManager(): AbilityManager {
@@ -324,9 +340,36 @@ export class GameManager {
     this.analyticsState.getBalanceTrackingManager().enable();
 
     this.score = 0;
+    this.wavesCleared = 0;
+    this.earlyCash = 0;
+    this.applyDailyRules();
     this.waveManager.reset(this.getStartingWave());
     this.abilityManager.reset();
     this.abilityVisuals.clear();
+  }
+
+  /** Put the day's twists in place, or take the last ones away. */
+  private applyDailyRules(): void {
+    const rules = this.daily?.rules ?? PLAIN_RULES;
+    ZombieStats.setTwist(rules.zombieHealth, rules.zombieSpeed);
+    this.towerManager.setBuildLimits(rules);
+    this.towerCombatManager.setRapid(rules.rapid);
+    this.applyPrices();
+  }
+
+  /** The daily challenge being played, if this run is one. */
+  public getDaily(): DailyChallenge | null {
+    return this.daily;
+  }
+
+  /** Play a day's challenge. It leaves the campaign, its stars and the camp alone. */
+  public startDaily(challenge: DailyChallenge): void {
+    const sector = this.levelManager.getLevel(challenge.sector);
+    if (!sector) {
+      return;
+    }
+    this.levelManager.registerLevel(dailyLevel(challenge, sector));
+    this.startRun(DAILY_LEVEL_ID, challenge);
   }
 
   /** Shared end-of-setup: start tracking and open the build phase before wave 1. */
@@ -373,6 +416,10 @@ export class GameManager {
   }
 
   public startGameWithLevel(levelId: string): void {
+    this.startRun(levelId, levelId === DAILY_LEVEL_ID ? this.daily : null);
+  }
+
+  private startRun(levelId: string, daily: DailyChallenge | null): void {
     this.prepareWaveOverridesForLevel(levelId);
 
     if (!this.levelManager.loadLevel(levelId)) {
@@ -384,18 +431,22 @@ export class GameManager {
       return;
     }
 
+    this.daily = daily;
     this.resetRunState();
-    this.waveManager.setBaseDifficulty(WaveManager.DIFFICULTY_SCALE[level.difficulty] ?? 1);
+    const pressure = WaveManager.DIFFICULTY_SCALE[level.difficulty] ?? 1;
+    this.waveManager.setBaseDifficulty(pressure * (daily?.rules.crowd ?? 1));
     this.waveManager.setLevel(level.id);
+    if (daily) {
+      this.waveManager.setDaily(dailyWaves(daily));
+    }
     ZombieStats.setWaveHealthGrowth(
       WaveManager.healthGrowthPerWave(level.difficulty, level.totalWaves)
     );
 
     if (!DebugConstants.ENABLED) {
-      this.economyState.reset(
-        level.startingMoney + this.campUpgradeManager.getStartingMoneyBonus()
-      );
-      this.lives = level.startingLives + this.campUpgradeManager.getStartingLivesBonus();
+      const camp = daily ? null : this.campUpgradeManager;
+      this.economyState.reset(level.startingMoney + (camp?.getStartingMoneyBonus() ?? 0));
+      this.lives = level.startingLives + (camp?.getStartingLivesBonus() ?? 0);
     }
     this.visualMapRenderer?.renderMap(level.map);
     this.syncCameraToCurrentMap();
@@ -422,6 +473,7 @@ export class GameManager {
     this.prepareWaveOverridesForLevel('');
     // No level owns this map: don't let the previous level's id/totalWaves leak into this run
     this.levelManager.clearCurrentLevel();
+    this.daily = null;
     this.resetRunState();
 
     this.visualMapRenderer?.renderMap(mapName);
@@ -483,7 +535,7 @@ export class GameManager {
     const finalScore = this.getWave() * 1000 + this.getMoney();
     this.score = finalScore;
 
-    const level = this.levelManager.getCurrentLevel();
+    const level = this.daily ? null : this.levelManager.getCurrentLevel();
     const wave = this.getWave();
     let newBest = false;
     if (level) {
@@ -493,6 +545,7 @@ export class GameManager {
 
     // Emit game over event
     this.eventBus.emit(GameEvents.GAME_OVER, { score: finalScore, wave, bestWave, newBest });
+    this.finishDaily(false);
 
     if (this.analyticsState.isBalanceTrackingEnabled()) {
       this.analyticsState.getBalanceTrackingManager().performEndGameAnalysis();
@@ -530,7 +583,7 @@ export class GameManager {
     }
     this.currentState = GameConfig.GAME_STATES.VICTORY;
 
-    const level = this.levelManager.getCurrentLevel();
+    const level = this.daily ? null : this.levelManager.getCurrentLevel();
     const wave = this.getWave();
     const finalScore = wave * 1000 + this.getMoney() + this.lives * 10;
     this.score = finalScore;
@@ -555,11 +608,27 @@ export class GameManager {
       newBestStars,
       starsGained: Math.max(0, stars - starsBefore),
     });
+    this.finishDaily(true);
 
     if (this.analyticsState.isBalanceTrackingEnabled()) {
       this.analyticsState.getBalanceTrackingManager().performEndGameAnalysis();
     }
     this.clearGameState();
+  }
+
+  /** Tell the screens how a daily run went (after the usual end-of-run event). */
+  private finishDaily(won: boolean): void {
+    if (this.daily) {
+      this.eventBus.emit(GameEvents.DAILY_FINISHED, {
+        challenge: this.daily,
+        run: {
+          won,
+          wavesCleared: this.wavesCleared,
+          survivors: this.lives,
+          earlyCash: this.earlyCash,
+        },
+      });
+    }
   }
 
   public getCurrentState(): string {
@@ -845,7 +914,8 @@ export class GameManager {
             continue;
           }
           const reward = Math.round(
-            zombie.getReward() * this.campUpgradeManager.getRewardMultiplier()
+            zombie.getReward() *
+              (this.daily?.rules.bounty ?? this.campUpgradeManager.getRewardMultiplier())
           );
           this.addMoney(reward);
           this.addScore(10);
@@ -900,6 +970,7 @@ export class GameManager {
     const livesLostThisWave = this.waveStartLives - this.lives;
 
     this.breakMs = 0;
+    this.wavesCleared++;
     this.addMoney(waveClearBonus(wave));
 
     // Emit wave complete event - AnalyticsState listens and handles tracking
@@ -912,7 +983,9 @@ export class GameManager {
     // Clearing the level's final wave wins it (levels without totalWaves are endless)
     const level = this.levelManager.getCurrentLevel();
     if (level) {
-      this.levelManager.recordBestWave(level.id, wave);
+      if (!this.daily) {
+        this.levelManager.recordBestWave(level.id, wave);
+      }
       if (level.totalWaves !== undefined && wave >= level.totalWaves) {
         this.victory();
       }
@@ -934,6 +1007,7 @@ export class GameManager {
       const bonus = this.getEarlyBonus();
       if (bonus > 0) {
         this.addMoney(bonus);
+        this.earlyCash += bonus;
       }
       this.waveManager.nextWave();
     }

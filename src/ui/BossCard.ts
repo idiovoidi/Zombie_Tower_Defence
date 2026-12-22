@@ -15,7 +15,7 @@ const HOLD_SEC = 4.6;
 const OUT_SEC = 0.4;
 
 /** A still of a named boss, feet at (0, 0), `scale` times its size on the map. */
-function bossPortrait(id: BossId, scale: number): Container {
+export function bossPortrait(id: BossId, scale: number): Container {
   const portrait = new Container();
   const inner = new Container();
   const renderer = ZombieRendererFactory.create('Boss', id);
