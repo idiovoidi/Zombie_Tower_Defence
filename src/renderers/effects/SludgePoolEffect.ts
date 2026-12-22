@@ -76,21 +76,25 @@ export class SludgePoolEffect extends Container {
     this.registerForCleanup();
   }
 
-  /**
-   * Draw the static pool base layers
-   */
+  /** The still part of the pool. */
   private drawPoolBase(): void {
-    // Outer edge - darker green
-    this.poolGraphics.circle(0, 0, this.poolRadius).fill({ color: 0x1a6b1a, alpha: 0.6 });
-
-    // Middle layer - toxic green
-    this.poolGraphics.circle(0, 0, this.poolRadius * 0.8).fill({ color: 0x228b22, alpha: 0.7 });
-
-    // Inner layer - bright toxic
-    this.poolGraphics.circle(0, 0, this.poolRadius * 0.6).fill({ color: 0x32cd32, alpha: 0.8 });
-
-    // Toxic glow effect at center
-    this.poolGraphics.circle(0, 0, this.poolRadius * 0.4).fill({ color: 0x00ff00, alpha: 0.3 });
+    // A puddle with a wobbly edge; the outline is the real reach of the slow
+    const puddle = (scale: number, wobble: number): number[] => {
+      const points: number[] = [];
+      for (let i = 0; i < 28; i++) {
+        const angle = (i / 28) * Math.PI * 2;
+        const lobes = Math.sin(angle * 3 + 0.6) * 0.6 + Math.sin(angle * 5 + 2) * 0.4;
+        const r = this.poolRadius * scale * (1 + lobes * wobble);
+        points.push(Math.cos(angle) * r, Math.sin(angle) * r);
+      }
+      return points;
+    };
+    this.poolGraphics.poly(puddle(0.96, 0.04)).fill({ color: 0x2f4a1c, alpha: 0.5 });
+    this.poolGraphics.poly(puddle(0.8, 0.07)).fill({ color: 0x5c8429, alpha: 0.55 });
+    this.poolGraphics.poly(puddle(0.52, 0.12)).fill({ color: 0x8db63e, alpha: 0.4 });
+    this.poolGraphics
+      .ellipse(-this.poolRadius * 0.24, -this.poolRadius * 0.3, this.poolRadius * 0.2, 5)
+      .fill({ color: 0xe0f2a0, alpha: 0.35 });
   }
 
   /**
@@ -105,7 +109,7 @@ export class SludgePoolEffect extends Container {
     const startX = Math.cos(angle) * dist;
     const startY = Math.sin(angle) * dist;
     const maxSize = 2 + Math.random() * 3 + this.upgradeLevel * 0.5;
-    const bubbleColor = Math.random() > 0.5 ? 0x00ff00 : 0x7fff00;
+    const bubbleColor = Math.random() > 0.5 ? 0xb4d95c : 0xd3ee86;
 
     // Initial bubble draw
     bubble.circle(0, 0, 0.5).fill({ color: bubbleColor, alpha: 0.8 });
@@ -150,14 +154,14 @@ export class SludgePoolEffect extends Container {
 
         b.graphics.clear();
         b.graphics.circle(0, 0, currentSize).fill({
-          color: progress < 0.3 ? 0x00ff00 : 0x7fff00,
+          color: progress < 0.3 ? 0xb4d95c : 0xd3ee86,
           alpha,
         });
         // Add glow ring as bubble grows
         if (growProgress > 0.5) {
           b.graphics.circle(0, 0, currentSize * 1.3).stroke({
             width: 1,
-            color: 0x32cd32,
+            color: 0x8db63e,
             alpha: alpha * 0.5,
           });
         }
@@ -171,7 +175,7 @@ export class SludgePoolEffect extends Container {
         b.graphics.clear();
         b.graphics.circle(0, 0, popSize).stroke({
           width: 2 - popProgress,
-          color: 0xadff2f,
+          color: 0xd3ee86,
           alpha,
         });
       }

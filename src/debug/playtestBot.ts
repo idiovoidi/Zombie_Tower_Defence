@@ -795,6 +795,9 @@ export class PlaytestBot {
 
   private async selectTower(tower: Tower): Promise<boolean> {
     const pm = this.ctx.gameManager.getTowerPlacementManager();
+    if (tower.destroyed) {
+      return false; // the level ended while the bot was deciding
+    }
     if (pm.getSelectedTower() === tower) {
       return true;
     }
