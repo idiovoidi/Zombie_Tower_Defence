@@ -9,6 +9,8 @@ import type { GameManager } from '../managers/GameManager';
 import type { TimeControlManager } from '../managers/TimeControlManager';
 import { TipsManager } from '../managers/TipsManager';
 import { AbilityBar } from '../ui/AbilityBar';
+import { BossBar } from '../ui/BossBar';
+import { BossCard } from '../ui/BossCard';
 import { BottomBar } from '../ui/BottomBar';
 import { CampScreen } from '../ui/CampScreen';
 import { DebugInfoPanel } from '../ui/DebugInfoPanel';
@@ -68,6 +70,7 @@ export interface UIContext {
   gameOverScreen: GameOverScreen;
   victoryScreen: VictoryScreen;
   waveBanner: WaveBanner;
+  bossCard: BossCard;
   settingsPanel: SettingsPanel;
   mainMenu: MainMenu;
   levelSelectMenu: LevelSelectMenu;
@@ -129,6 +132,10 @@ export function createUI(
 
   const waveBanner = new WaveBanner();
   uiManager.registerComponent('waveBanner', waveBanner);
+  const bossBar = new BossBar(() => gameManager.getZombieManager().getElites());
+  uiManager.registerComponent('bossBar', bossBar);
+  const bossCard = new BossCard();
+  uiManager.registerComponent('bossCard', bossCard);
 
   const towerManager = gameManager.getTowerManager();
   const settingsPanel = new SettingsPanel(gameManager.getSoundManager());
@@ -560,6 +567,7 @@ export function createUI(
     gameOverScreen,
     victoryScreen,
     waveBanner,
+    bossCard,
     settingsPanel,
     mainMenu,
     levelSelectMenu,

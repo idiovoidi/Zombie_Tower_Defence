@@ -41,6 +41,17 @@ export class MarkState implements ZombieMarks {
     return true;
   }
 
+  /** A plated boss: grenades have to start over. */
+  public seal(): void {
+    this.crackMs = 0;
+  }
+
+  /** Stunned for at least this long, whatever stun it just had (a boss whose move was broken). */
+  public hold(durationMs: number): void {
+    this.immuneMs = 0;
+    this.stunMs = Math.max(this.stunMs, durationMs);
+  }
+
   /** Count down. Returns true when a stun just ended. */
   public update(deltaMs: number): boolean {
     this.slimeMs = Math.max(0, this.slimeMs - deltaMs);

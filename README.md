@@ -26,6 +26,26 @@ zombies across eleven sectors, from Training Grounds to Endless Siege, or on map
 
 Stalkers stay hidden until slime or a tower close by gives them away.
 
+### Bosses
+
+Every sector ends on a boss with a move of its own. A circle fills on the ground while it winds up:
+that is your chance to answer.
+
+| Sector | Boss | Move | Answer |
+| --- | --- | --- | --- |
+| Training Grounds | Sergeant Rot | Whistles the pack into a run | Stun it with Tesla |
+| Forest Path | Old Antlers | Hides itself and its pack | Sludge, fire or a close tower |
+| The Long Road | Roadkill | Charges down the road | Sludge or a barricade makes it crash |
+| The Crossroads | The Lollipop Lady | Silences towers near her sign | Stun her, or shoot from far away |
+| Urban Maze | The Landlord | Throws tenants onto the road | Area damage close by |
+| Switchback Hill | Ironside | Bolts on plates | One grenade knocks them off |
+| Factory Complex | The Foreman | Welds itself and its machines | Hit it hard while it works |
+| Twin Forks | The Twins | The last one standing runs | Wear both down together |
+| Toxic Swamp | The Bog Mother | Eats small zombies to heal | Clear the road around it |
+| Secret Laboratory | Patient Zero | Learns the tower that hurts it most | Mix your towers |
+
+Endless Siege borrows them in turn.
+
 ## Controls
 
 | Key | Action |
@@ -61,6 +81,7 @@ Where things live:
 | --- | --- |
 | Zombie numbers | `src/config/zombieTypes.ts` |
 | Waves of each sector | `src/config/levelThemes.ts` |
+| Bosses and their moves | `src/config/bosses.ts`, `src/objects/zombies/BossBrain.ts` |
 | Combos | `src/config/combos.ts` |
 | Prices and bonuses | `src/config/balanceConstants.ts`, `src/config/towerConstants.ts` |
 | Look of each map | `src/renderers/map/mapThemes.ts` |

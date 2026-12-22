@@ -1,6 +1,7 @@
 import { Container, type FederatedPointerEvent, Graphics, type Text } from 'pixi.js';
+import { BOSSES } from '../config/bosses';
 import { GameConfig } from '../config/gameConfig';
-import { LEVEL_THEMES } from '../config/levelThemes';
+import { LEVEL_THEMES, levelBoss } from '../config/levelThemes';
 import { UI_COLORS } from '../config/uiTheme';
 import type { LevelData } from '../managers/LevelManager';
 import { mapTheme } from '../renderers/map/mapThemes';
@@ -357,6 +358,18 @@ export class LevelSelectMenu extends UIComponent {
       );
       advice.position.set(SIDE_PAD + indent, y);
       this.side.addChild(advice);
+      y += Math.max(advice.height, indent > 0 ? 40 : 0) + 14;
+    }
+    const boss = locked ? null : levelBoss(level.id);
+    if (boss) {
+      const face = zombieIcon(boss);
+      face.scale.set(face.scale.x * 1.35);
+      face.position.set(SIDE_PAD + 18, y + 20);
+      const label = MetalUI.createText('BOSS', 15, UI_COLORS.TEXT_MUTED);
+      label.position.set(SIDE_PAD + 46, y);
+      const name = MetalUI.createText(BOSSES[boss].name, 22, BOSSES[boss].color, '700');
+      name.position.set(SIDE_PAD + 46, y + 15);
+      this.side.addChild(face, label, name);
     }
   }
 

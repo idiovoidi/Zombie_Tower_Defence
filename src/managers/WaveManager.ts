@@ -8,7 +8,7 @@ import {
 } from '../config/waveTable';
 import { createSeededRandom } from '../utils/seededRandom';
 import { ZombieStats } from '../utils/ZombieStats';
-import { countByType, hasLevelPlan, planWave, type Squad } from './wavePlanner';
+import { countByType, hasLevelPlan, planWave, type Squad, type TypeCount } from './wavePlanner';
 
 export type { ZombieGroup };
 
@@ -165,7 +165,7 @@ export class WaveManager {
   }
 
   /** How many of each type a wave brings, as they will actually spawn. */
-  public getWaveCounts(wave: number): Array<{ type: string; count: number }> {
+  public getWaveCounts(wave: number): TypeCount[] {
     return countByType(this.getSquads(wave));
   }
 

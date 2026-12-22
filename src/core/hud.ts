@@ -1,8 +1,10 @@
+import type { BossId } from '../config/bosses';
 import { GameConfig } from '../config/gameConfig';
 import { LEVEL_THEMES, levelThreat } from '../config/levelThemes';
 import { zombieType } from '../config/zombieTypes';
 import type { GameManager } from '../managers/GameManager';
 import type { TipsManager } from '../managers/TipsManager';
+import type { BossCard } from '../ui/BossCard';
 import type { BottomBar } from '../ui/BottomBar';
 import type { TowerShop } from '../ui/TowerShop';
 import type { WaveBanner } from '../ui/WaveBanner';
@@ -13,6 +15,7 @@ interface HudParts {
   bottomBar: BottomBar;
   towerShop: TowerShop;
   waveBanner: WaveBanner;
+  bossCard: BossCard;
   tips: TipsManager;
 }
 
@@ -95,7 +98,18 @@ export function bindGameHud(gameManager: GameManager, ui: HudParts): void {
   bus.on(GameEvents.LIFE_LOST, () => bottomBar.updateLives(gameManager.getLives()));
   bus.on(GameEvents.LIVES_CHANGED, () => bottomBar.updateLives(gameManager.getLives()));
 
+  // Each named boss gets one entrance a wave (the Twins share theirs)
+  const met = new Set<string>();
+  bus.on(GameEvents.BOSS_ACT, ({ boss, act }) => {
+    if (act === 'arrive' && !met.has(boss)) {
+      met.add(boss);
+      waveBanner.dismiss();
+      ui.bossCard.announce(boss as BossId);
+    }
+  });
+
   bus.on(GameEvents.WAVE_START, ({ wave }) => {
+    met.clear();
     tips.notify('waveStarted');
     bottomBar.hideNextWaveButton();
     refreshWave(gameManager, ui);
@@ -106,6 +120,7 @@ export function bindGameHud(gameManager: GameManager, ui: HudParts): void {
   });
   bus.on(GameEvents.WAVE_COMPLETE, ({ wave, livesLost }) => {
     bottomBar.showNextWaveButton();
+    ui.bossCard.dismiss();
     refreshWave(gameManager, ui);
     waveBanner.announce(announceWaveClear(wave, livesLost));
   });
@@ -122,8 +137,12 @@ export function bindGameHud(gameManager: GameManager, ui: HudParts): void {
   bus.on(GameEvents.TOWER_SOLD, refreshPrices);
   bus.on(GameEvents.TOWER_UPGRADED, () => tips.notify('towerUpgraded'));
   bus.on(GameEvents.ABILITY_USED, () => tips.notify('abilityUsed'));
-  bus.on(GameEvents.GAME_OVER, () => tips.stop());
-  bus.on(GameEvents.GAME_VICTORY, () => tips.stop());
+  for (const over of [GameEvents.GAME_OVER, GameEvents.GAME_VICTORY] as const) {
+    bus.on(over, () => {
+      tips.stop();
+      ui.bossCard.dismiss();
+    });
+  }
 
   syncGameHud(gameManager, ui);
 }

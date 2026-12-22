@@ -1,3 +1,4 @@
+import type { BossId } from '../config/bosses';
 import { GameConfig } from '../config/gameConfig';
 import {
   ENDLESS_BLOCK,
@@ -5,6 +6,7 @@ import {
   ENDLESS_ROTATION,
   LEVEL_THEMES,
   type LevelTheme,
+  levelBoss,
   type RosterEntry,
   type SpecialPart,
   type SpecialWave,
@@ -27,6 +29,8 @@ export interface Squad {
   count: number;
   atMs: number;
   gapMs: number;
+  /** A named boss instead of the plain one. */
+  boss?: BossId;
 }
 
 export interface WavePlan {
@@ -94,7 +98,13 @@ function planEndlessWave(wave: number, pressure: number, rand: () => number): Wa
     parts[0] = { type: T.SWARM, share: 1 };
   }
   if (elites > 0) {
-    parts.unshift({ type: elite, count: elites });
+    // The borrowed sector lends its boss too
+    const boss = levelBoss(ENDLESS_ROTATION[block % ENDLESS_ROTATION.length]) ?? undefined;
+    parts.unshift(
+      elite === T.BOSS
+        ? { type: elite, count: boss === 'twins' ? Math.max(2, elites) : elites, boss }
+        : { type: elite, count: elites }
+    );
   }
   return {
     title: `SIEGE ${block + 1}`,
@@ -105,6 +115,7 @@ function planEndlessWave(wave: number, pressure: number, rand: () => number): Wa
 interface Pack {
   type: string;
   count: number;
+  boss?: BossId;
 }
 
 /** An ordinary wave: the signature type leads, the rest of the roster fills in. */
@@ -133,7 +144,7 @@ function buySpecial(special: SpecialWave, budget: number): Pack[] {
   for (const part of special.parts) {
     if (part.count !== undefined) {
       for (let i = 0; i < part.count; i++) {
-        packs.push({ type: part.type, count: 1 });
+        packs.push({ type: part.type, count: 1, boss: part.boss });
       }
     }
   }
@@ -176,7 +187,9 @@ function schedule(packs: Pack[], wave: number, rand: () => number): Squad[] {
     .map(pack => {
       const stats = zombieType(pack.type);
       const heaviness = stats.elite ? 0.55 : Math.min(0.45, stats.threat * 0.08);
-      return { pack, key: heaviness + rand() * 0.6 };
+      const roll = rand();
+      // A named boss walks mid-wave: most of its moves need company around it
+      return { pack, key: pack.boss ? 0.2 + roll * 0.3 : heaviness + roll * 0.6 };
     })
     .sort((a, b) => a.key - b.key)
     .map(entry => entry.pack);
@@ -186,18 +199,34 @@ function schedule(packs: Pack[], wave: number, rand: () => number): Squad[] {
   let at = 0;
   for (const pack of order) {
     const gapMs = Math.round(zombieType(pack.type).packGapMs * Math.max(0.7, 1 - wave * 0.012));
-    squads.push({ type: pack.type, count: pack.count, atMs: Math.round(at), gapMs });
+    const squad: Squad = { type: pack.type, count: pack.count, atMs: Math.round(at), gapMs };
+    if (pack.boss) {
+      squad.boss = pack.boss;
+    }
+    squads.push(squad);
     // The next pack sets off before this one has fully cleared the gate
     at += pack.count * gapMs * 0.7 + breather * (0.8 + rand() * 0.4);
   }
   return squads;
 }
 
-/** Totals per type, in order of first appearance. */
-export function countByType(squads: readonly Squad[]): Array<{ type: string; count: number }> {
-  const totals = new Map<string, number>();
-  for (const squad of squads) {
-    totals.set(squad.type, (totals.get(squad.type) ?? 0) + squad.count);
+export interface TypeCount {
+  type: string;
+  count: number;
+  boss?: BossId;
+}
+
+/** Totals per type (each named boss on its own), in order of first appearance. */
+export function countByType(squads: readonly Squad[]): TypeCount[] {
+  const totals = new Map<string, TypeCount>();
+  for (const { type, count, boss } of squads) {
+    const key = boss ?? type;
+    const entry = totals.get(key);
+    if (entry) {
+      entry.count += count;
+    } else {
+      totals.set(key, boss ? { type, count, boss } : { type, count });
+    }
   }
-  return [...totals.entries()].map(([type, count]) => ({ type, count }));
+  return [...totals.values()];
 }

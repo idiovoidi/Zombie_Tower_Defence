@@ -57,6 +57,7 @@ export const GameEvents = {
   TOWER_FIRED: 'combat:tower:fired',
   EXPLOSION: 'combat:explosion',
   ZOMBIE_ABILITY: 'combat:zombie:ability',
+  BOSS_ACT: 'combat:boss:act',
 } as const;
 
 export type GameEventType = (typeof GameEvents)[keyof typeof GameEvents];
@@ -181,6 +182,15 @@ export type GameEventPayloadMap = {
   /** A grenade (or other blast) went off. */
   [GameEvents.EXPLOSION]: { x: number; y: number; radius: number };
   /** An elite zombie used an ability: the boss calls a horde, the necro tank raises corpses. */
+  /** A named boss arrived, wound up, struck, was broken off, or its move ran out. */
+  [GameEvents.BOSS_ACT]: {
+    boss: string;
+    act: 'arrive' | 'windup' | 'strike' | 'broken' | 'end';
+    x: number;
+    y: number;
+    /** Tower type Patient Zero now shrugs off. */
+    learnt: string | null;
+  };
   [GameEvents.ZOMBIE_ABILITY]: { kind: ZombieAbilityKind; x: number; y: number; count: number };
 };
 

@@ -1,9 +1,13 @@
 import { Container, type Graphics } from 'pixi.js';
 import type { HealthComponent } from '../components/HealthComponent';
+import type { BossId } from '../config/bosses';
 import { GameConfig } from '../config/gameConfig';
+import { zombieType } from '../config/zombieTypes';
 import type { Zombie } from '../objects/Zombie';
 import { ZombieFactory } from '../objects/ZombieFactory';
+import type { BossField } from '../objects/zombies/BossBrain';
 import { BossZombie } from '../objects/zombies/BossZombie';
+import { NamedBossZombie } from '../objects/zombies/NamedBossZombie';
 import { NecroTankZombie } from '../objects/zombies/NecroTankZombie';
 import type { HasWaypoints } from '../types/zombie-waypoints';
 import { BloodParticleSystem } from '../utils/BloodParticleSystem';
@@ -22,13 +26,14 @@ export class ZombieManager {
   private container: Container;
   private waveManager: WaveManager;
   private mapManager: MapManager;
-  private spawnQueue: Array<{ type: string; delay: number; lane: Lane }> = [];
+  private spawnQueue: Array<{ type: string; delay: number; lane: Lane; boss?: BossId }> = [];
   private spawnTimer = 0;
   private isSpawning = false;
   private bloodParticleSystem: BloodParticleSystem;
   private corpseManager: CorpseManager;
   private zombiesDirty = false; // Track when zombie array changes
   private zombiePools: Map<string, ObjectPool<Zombie>> = new Map();
+  private jamTowers: (x: number, y: number, radius: number, ms: number) => number = () => 0;
 
   constructor(container: Container, waveManager: WaveManager, mapManager: MapManager) {
     this.container = container;
@@ -50,9 +55,14 @@ export class ZombieManager {
     this.container = zombieContainer;
   }
 
-  private createZombiePool(type: string): ObjectPool<Zombie> {
+  /** How a boss silences towers (the towers live elsewhere). */
+  public setTowerJammer(jam: (x: number, y: number, radius: number, ms: number) => number): void {
+    this.jamTowers = jam;
+  }
+
+  private createZombiePool(type: string, boss?: BossId): ObjectPool<Zombie> {
     return new ObjectPool<Zombie>(
-      () => ZombieFactory.createZombie(type, 0, 0, 1) as Zombie,
+      () => ZombieFactory.createZombie(type, 0, 0, 1, boss) as Zombie,
       z => {
         z.visible = false;
         if (z.parent) z.parent.removeChild(z);
@@ -60,17 +70,26 @@ export class ZombieManager {
         z.removeAllListeners('zombieCorpse');
         if (z instanceof NecroTankZombie || z instanceof BossZombie) {
           z.setAbilityContext(null);
+        } else if (z instanceof NamedBossZombie) {
+          z.setField(null);
         }
       },
       200
     );
   }
 
-  private getZombiePool(type: string): ObjectPool<Zombie> {
-    if (!this.zombiePools.has(type)) {
-      this.zombiePools.set(type, this.createZombiePool(type));
+  private getZombiePool(type: string, boss?: BossId): ObjectPool<Zombie> {
+    const key = boss ?? type;
+    let pool = this.zombiePools.get(key);
+    if (!pool) {
+      pool = this.createZombiePool(type, boss);
+      this.zombiePools.set(key, pool);
     }
-    return this.zombiePools.get(type) ?? this.createZombiePool(type);
+    return pool;
+  }
+
+  private release(zombie: Zombie): void {
+    this.getZombiePool(zombie.getType(), zombie.getBossId() ?? undefined).release(zombie);
   }
 
   // Start spawning zombies for the current wave
@@ -83,7 +102,12 @@ export class ZombieManager {
       // A pack picks a lane together, so a fork is a real split and not a trickle down each side
       const lane: Lane = { path: null };
       for (let i = 0; i < squad.count; i++) {
-        this.spawnQueue.push({ type: squad.type, delay: squad.atMs + i * squad.gapMs, lane });
+        this.spawnQueue.push({
+          type: squad.type,
+          delay: squad.atMs + i * squad.gapMs,
+          lane,
+          boss: squad.boss,
+        });
       }
     }
     // update() pops from the front, and packs can overlap
@@ -102,7 +126,7 @@ export class ZombieManager {
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].delay <= this.spawnTimer) {
         const spawnData = this.spawnQueue.shift();
         if (spawnData) {
-          this.spawnZombie(spawnData.type, spawnData.lane);
+          this.spawnZombie(spawnData.type, spawnData.lane, spawnData.boss);
         }
       }
 
@@ -153,7 +177,7 @@ export class ZombieManager {
   }
 
   // Spawn a single zombie
-  private spawnZombie(type: string, lane: Lane = { path: null }): void {
+  private spawnZombie(type: string, lane: Lane = { path: null }, boss?: BossId): void {
     // Get spawn position from map
     const spawnPoint = this.mapManager.getSpawnPoint();
     lane.path ??= this.mapManager.getRandomPath();
@@ -172,7 +196,7 @@ export class ZombieManager {
     const spawnX = spawnPoint.x + lateralOffset;
     const spawnY = spawnPoint.y + depthOffset;
 
-    this.spawnZombieAt(type, spawnX, spawnY, waypoints);
+    this.spawnZombieAt(type, spawnX, spawnY, waypoints, boss);
   }
 
   /**
@@ -182,14 +206,15 @@ export class ZombieManager {
     type: string,
     x: number,
     y: number,
-    waypoints?: Array<{ x: number; y: number }>
+    waypoints?: Array<{ x: number; y: number }>,
+    boss?: BossId
   ): Zombie | null {
     const path =
       waypoints && waypoints.length > 0
         ? waypoints.map(wp => ({ x: wp.x, y: wp.y }))
         : this.mapManager.getRandomPath().map(wp => ({ x: wp.x, y: wp.y }));
 
-    const pool = this.getZombiePool(type);
+    const pool = this.getZombiePool(type, boss);
     const zombie = pool.acquire();
     zombie.init(x, y, this.waveManager.getCurrentWave());
 
@@ -244,10 +269,53 @@ export class ZombieManager {
       });
     }
 
+    if (zombie instanceof NamedBossZombie) {
+      zombie.setField(this.fieldAround(zombie));
+    }
+
     this.zombies.push(zombie);
     this.zombiesDirty = true;
     this.container.addChild(zombie);
     return zombie;
+  }
+
+  /** What a named boss's moves can reach from where it stands. */
+  private fieldAround(boss: NamedBossZombie): BossField {
+    const others = (): Zombie[] => this.zombies.filter(z => z !== boss && !z.getIsDying());
+    return {
+      company: radius =>
+        others()
+          .filter(
+            z =>
+              Math.hypot(z.position.x - boss.position.x, z.position.y - boss.position.y) <= radius
+          )
+          .map(z => ({
+            isElite: () => zombieType(z.getType()).elite === true,
+            mend: share => z.mend(share),
+            hurry: (pace, ms) => z.hurry(pace, ms),
+            cloak: ms => z.cloak(ms),
+            swallow: () => z.swallow(),
+          })),
+      jamTowers: (radius, ms) => this.jamTowers(boss.position.x, boss.position.y, radius, ms),
+      summon: count => {
+        for (let i = 0; i < count; i++) {
+          const angle = (i / count) * Math.PI * 2 + Math.random() * 0.6;
+          const r = 16 + Math.random() * 16;
+          this.spawnZombieAt(
+            GameConfig.ZOMBIE_TYPES.SWARM,
+            boss.position.x + Math.cos(angle) * r,
+            boss.position.y + Math.sin(angle) * r,
+            boss.getRemainingWaypoints()
+          )?.emergeFromGround();
+        }
+      },
+      siblings: () => others().filter(z => z.getBossId() === boss.getBossId()).length,
+    };
+  }
+
+  /** Bosses and Necro Tanks still walking, for the bars at the top of the map. */
+  public getElites(): Zombie[] {
+    return this.zombies.filter(z => !z.getIsDying() && zombieType(z.getType()).elite === true);
   }
 
   // Handle zombie death effects
@@ -322,7 +390,7 @@ export class ZombieManager {
   public removeZombie(index: number): Zombie {
     const zombie = this.zombies[index];
     this.container.removeChild(zombie);
-    this.getZombiePool(zombie.getType()).release(zombie);
+    this.release(zombie);
     this.zombies.splice(index, 1);
     this.zombiesDirty = true; // Mark zombies as changed
     return zombie;
@@ -358,7 +426,7 @@ export class ZombieManager {
   public clear(): void {
     for (const zombie of this.zombies) {
       this.container.removeChild(zombie);
-      this.getZombiePool(zombie.getType()).release(zombie);
+      this.release(zombie);
     }
     this.zombies = [];
     this.zombiesDirty = true; // Mark zombies as changed
@@ -379,7 +447,7 @@ export class ZombieManager {
   }
 
   // Spawn a specific zombie type (for debugging/testing)
-  public spawnZombieType(type: string): void {
-    this.spawnZombie(type);
+  public spawnZombieType(type: string, boss?: BossId): void {
+    this.spawnZombie(type, { path: null }, boss);
   }
 }

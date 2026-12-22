@@ -28,6 +28,9 @@ export type SfxName =
   | 'tower_repair'
   | 'boss_roar'
   | 'necro_raise'
+  | 'boss_windup'
+  | 'boss_strike'
+  | 'boss_broken'
   | 'victory'
   | 'game_over';
 
@@ -250,6 +253,26 @@ const RECIPES: Record<SfxName, (c: SfxContext) => number> = {
     tone(c, 'triangle', 186, 372, 0.9, 0.08, 0.05);
     noise(c, 'bandpass', 300, 0.8, 0.1, 1200, 0, 2);
     return 0.95;
+  },
+  boss_windup: c => {
+    // Rising growl: something is coming
+    tone(c, 'sawtooth', 60, 210, 0.9, 0.09, 0, 700);
+    noise(c, 'bandpass', 250, 0.9, 0.08, 1500, 0, 2);
+    return 0.95;
+  },
+  boss_strike: c => {
+    tone(c, 'sawtooth', 210, 60, 0.5, 0.14, 0, 800);
+    tone(c, 'sine', 90, 36, 0.5, 0.4);
+    noise(c, 'lowpass', 1500, 0.35, 0.28, 140);
+    return 0.55;
+  },
+  boss_broken: c => {
+    // A crack, then a bright "got it"
+    noise(c, 'bandpass', 2200, 0.09, 0.35, 700, 0, 2);
+    tone(c, 'sine', 140, 50, 0.25, 0.3);
+    tone(c, 'triangle', 784, 784, 0.12, 0.1, 0.08);
+    tone(c, 'triangle', 1175, 1175, 0.3, 0.1, 0.18);
+    return 0.5;
   },
   victory: c => {
     [523, 659, 784, 1047].forEach((f, i) => {

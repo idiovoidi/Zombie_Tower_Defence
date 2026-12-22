@@ -54,6 +54,7 @@ const COMBO_LOOKS: Record<string, DamageNumberLook & { gapMs: number }> = {
 interface Live {
   label: Text;
   age: number;
+  life: number;
   x: number;
   y: number;
 }
@@ -94,7 +95,12 @@ export class DamageNumbers {
     this.show(x, y - 38, look);
   }
 
-  private show(x: number, y: number, look: DamageNumberLook): void {
+  /** A boss's shout: big, and up for longer than a number. */
+  public spawnShout(x: number, y: number, text: string, color: number): void {
+    this.show(x, y - 62, { text, color, fontSize: 26 }, 1700);
+  }
+
+  private show(x: number, y: number, look: DamageNumberLook, life = LIFE_MS): void {
     if (this.live.length >= MAX_NUMBERS) {
       const oldest = this.live.shift();
       if (oldest) {
@@ -112,7 +118,7 @@ export class DamageNumbers {
     label.style.fontSize = look.fontSize;
     label.alpha = 1;
     label.visible = true;
-    this.live.push({ label, age: 0, x, y });
+    this.live.push({ label, age: 0, life, x, y });
     this.place(this.live[this.live.length - 1]);
   }
 
@@ -121,7 +127,7 @@ export class DamageNumbers {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const n = this.live[i];
       n.age += deltaTime;
-      if (n.age >= LIFE_MS) {
+      if (n.age >= n.life) {
         this.release(n.label);
         this.live.splice(i, 1);
         continue;
@@ -143,7 +149,7 @@ export class DamageNumbers {
   }
 
   private place(n: Live): void {
-    const t = n.age / LIFE_MS;
+    const t = n.age / n.life;
     // Ease-out rise, a quick pop in, and a fade over the last third
     const rise = 1 - (1 - t) * (1 - t);
     n.label.position.set(n.x, n.y - rise * RISE_PX);

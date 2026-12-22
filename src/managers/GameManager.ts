@@ -188,6 +188,15 @@ export class GameManager {
       this.mapManager,
       this.effectManager.getContainer()
     );
+    this.zombieManager.setTowerJammer((x, y, radius, ms) => {
+      const near = this.towerPlacementManager
+        .getPlacedTowers()
+        .filter(t => t.isAlive() && Math.hypot(t.position.x - x, t.position.y - y) <= radius);
+      for (const tower of near) {
+        tower.jam(ms);
+      }
+      return near.length;
+    });
     this.towerManager.setOwnedCounter(type => this.towerPlacementManager.countPlaced(type));
     this.towerCombatManager = new TowerCombatManager(1024, 768, this.eventBus);
     this.sludgePoolManager = new SludgePoolManager();
@@ -265,6 +274,12 @@ export class GameManager {
       if (data.killed && data.overkill > 600) {
         const intensity = Math.min(5, data.overkill / 300);
         VisualEffects.triggerScreenShake(this.gameContainer, intensity, 150);
+      }
+    });
+
+    this.eventBus.on(GameEvents.BOSS_ACT, ({ act }) => {
+      if (act === 'arrive' || act === 'broken') {
+        VisualEffects.triggerScreenShake(this.gameContainer, act === 'arrive' ? 7 : 4, 320);
       }
     });
 

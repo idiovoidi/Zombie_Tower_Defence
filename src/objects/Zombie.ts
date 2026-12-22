@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { HealthComponent } from '../components/HealthComponent';
 import { LimbState } from '../components/LimbState';
 import { TransformComponent } from '../components/TransformComponent';
+import type { BossId } from '../config/bosses';
 import { CLOAK, COMBOS } from '../config/combos';
 import { DebugConstants } from '../config/debugConstants';
 import { GameConfig } from '../config/gameConfig';
@@ -81,8 +82,22 @@ export class Zombie extends GameObject {
   private marks = new MarkState();
   /** Stalkers: game time left in the open after being hit, stunned, slimed or set alight. */
   private revealedMs = 0;
+  /** Hidden by Old Antlers for this long, like a Stalker. */
+  private cloakMs = 0;
+  /** Walking speed set by a boss's own move. */
+  private pace = 1;
+  /** Spurred on by a boss's whistle. */
+  private hurryPace = 1;
+  private hurryMs = 0;
 
-  constructor(type: string, x: number, y: number, wave: number) {
+  constructor(
+    type: string,
+    x: number,
+    y: number,
+    wave: number,
+    /** Which named boss to draw, for a Boss that is one. */
+    private readonly bossId: BossId | null = null
+  ) {
     super();
     this.type = type;
     this.currentWaypointIndex = 0;
@@ -132,6 +147,10 @@ export class Zombie extends GameObject {
     this.speedBonus = 0;
     this.marks.reset();
     this.revealedMs = 0;
+    this.cloakMs = 0;
+    this.pace = 1;
+    this.hurryPace = 1;
+    this.hurryMs = 0;
     this.limbState?.reset();
 
     // Reset Health
@@ -188,7 +207,59 @@ export class Zombie extends GameObject {
     }
     const slowFactor = (this.isSlowed ? 1 - this.currentSlowPercent : 1) * (1 - this.abilitySlow);
     const limbMult = this.limbState ? this.limbState.getSpeedMultiplier(this.getHealthRatio()) : 1;
-    this.speed = this.baseSpeed * this.speedVariation * slowFactor * limbMult + this.speedBonus;
+    this.speed =
+      this.baseSpeed *
+        this.speedVariation *
+        slowFactor *
+        limbMult *
+        this.pace *
+        Math.max(1, this.hurryPace) +
+      this.speedBonus;
+  }
+
+  /** This boss's walking speed against the plain one, for the rest of its life. */
+  protected setCharacterPace(multiplier: number): void {
+    this.speedVariation = multiplier;
+    this.recalculateSpeed();
+  }
+
+  protected setPace(pace: number): void {
+    this.pace = pace;
+    this.recalculateSpeed();
+  }
+
+  /** Run for a while (a boss's whistle). */
+  public hurry(pace: number, durationMs: number): void {
+    this.hurryPace = pace;
+    this.hurryMs = durationMs;
+    this.recalculateSpeed();
+  }
+
+  /** Put back a share of full health (a boss's weld or meal). */
+  public mend(share: number): void {
+    if (!this.isDying) {
+      this.healthComponent.heal(this.healthComponent.getMaxHealth() * share);
+    }
+  }
+
+  /** Eaten by a boss: dies on the spot and pays nothing. */
+  public swallow(): void {
+    this.killRewardClaimed = true;
+    this.takeDamage(this.healthComponent.getHealth() + 1, 'Boss');
+  }
+
+  /** Multiply this life's full health (named bosses differ from the plain one). */
+  protected scaleHealth(multiplier: number): void {
+    this.healthComponent.reset(Math.round(this.healthComponent.getMaxHealth() * multiplier));
+  }
+
+  /** Slowed by sludge or a barricade. */
+  protected isBogged(): boolean {
+    return this.isSlowed || this.abilitySlow > 0;
+  }
+
+  public getBossId(): BossId | null {
+    return this.bossId;
   }
 
   private getHealthRatio(): number {
@@ -201,7 +272,7 @@ export class Zombie extends GameObject {
 
   // Initialize modular renderer based on zombie type
   private initializeVisual(): void {
-    this.renderer = ZombieRendererFactory.create(this.type);
+    this.renderer = ZombieRendererFactory.create(this.type, this.bossId);
 
     // Set zombie type name for ragdoll configuration
     if (this.renderer) {
@@ -252,6 +323,13 @@ export class Zombie extends GameObject {
     if (this.marks.update(deltaTime)) {
       this.recalculateSpeed();
     }
+    if (this.hurryMs > 0) {
+      this.hurryMs -= deltaTime;
+      if (this.hurryMs <= 0) {
+        this.hurryPace = 1;
+        this.recalculateSpeed();
+      }
+    }
     this.updateCloak(deltaTime);
 
     // Update health bar (threat types by default; debug flag shows it on every type)
@@ -299,7 +377,7 @@ export class Zombie extends GameObject {
   }
 
   /** The rest of this zombie's path from where it is now (for zombies it summons to follow). */
-  protected getRemainingWaypoints(): Array<{ x: number; y: number }> {
+  public getRemainingWaypoints(): Array<{ x: number; y: number }> {
     const remaining = this.waypoints.slice(Math.max(0, this.currentWaypointIndex));
     if (remaining.length > 0) {
       return remaining.map(wp => ({ x: wp.x, y: wp.y }));
@@ -315,6 +393,11 @@ export class Zombie extends GameObject {
   /** Swing at a tower (TowerSiegeManager): the big arms-up pose, no particles. */
   public playSmash(): void {
     this.renderer?.playAbility?.('arrive');
+  }
+
+  /** Ironside's plates on or off, where the look has them. */
+  protected showPlates(on: boolean): void {
+    this.renderer?.showPlates?.(on);
   }
 
   /** Play an elite ability tell (pose + particles) on the renderer, if it has one. */
@@ -778,22 +861,34 @@ export class Zombie extends GameObject {
   }
 
   /**
-   * True while a Stalker is hidden: towers further than CLOAK.SPOT_RANGE can't aim at it. Being
-   * hit, slimed or set alight gives it away for a moment.
+   * True while a Stalker (or anyone Old Antlers hides) is hidden: towers further than
+   * CLOAK.SPOT_RANGE can't aim at it. Being hit, slimed or set alight gives it away for a moment.
    */
   public isCloaked(): boolean {
-    return (
-      this.type === GameConfig.ZOMBIE_TYPES.STEALTH && this.revealedMs <= 0 && !this.burn.isBurning
-    );
+    return this.canCloak() && this.revealedMs <= 0 && !this.burn.isBurning;
+  }
+
+  private canCloak(): boolean {
+    return this.type === GameConfig.ZOMBIE_TYPES.STEALTH || this.cloakMs > 0;
+  }
+
+  /** Hide for a while, whoever saw it last. */
+  public cloak(durationMs: number): void {
+    this.cloakMs = durationMs;
+    this.revealedMs = 0;
   }
 
   private updateCloak(deltaTime: number): void {
-    if (this.type !== GameConfig.ZOMBIE_TYPES.STEALTH) {
+    if (!this.canCloak() && this.alpha >= 1) {
       return;
     }
+    this.cloakMs = Math.max(0, this.cloakMs - deltaTime);
     this.revealedMs = Math.max(0, this.revealedMs - deltaTime);
     const target = this.isCloaked() ? CLOAK.ALPHA : 1;
     this.alpha += (target - this.alpha) * Math.min(1, deltaTime / 180);
+    if (target - this.alpha < 0.01 && target === 1) {
+      this.alpha = 1;
+    }
   }
 
   /**

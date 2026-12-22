@@ -8,6 +8,8 @@
 import type { Tower } from '@objects/Tower';
 import type { Zombie } from '@objects/Zombie';
 import { EventBus, type EventSubscription, GameEvents } from '@utils/EventBus';
+import { BOSSES, type BossId } from '../config/bosses';
+import { towerInfo } from '../config/towerInfo';
 import type { EffectManager } from './effects/EffectManager';
 
 interface TargetHitEventData {
@@ -74,6 +76,22 @@ export interface FlameGroundHitEventData {
   x: number;
   y: number;
   upgradeLevel: number;
+}
+
+/** What floats over a named boss when something comes of its move. */
+export function bossShout(
+  move: string,
+  shout: string,
+  act: string,
+  learnt: string | null
+): string | null {
+  if (act === 'broken') {
+    return move === 'charge' ? 'CRASH!' : move === 'plate' ? 'PLATES OFF!' : 'STOPPED!';
+  }
+  if (act !== 'strike') {
+    return null;
+  }
+  return learnt ? `SHRUGS OFF ${towerInfo(learnt).name.toUpperCase()}` : shout;
 }
 
 export class CombatRenderer {
@@ -172,6 +190,17 @@ export class CombatRenderer {
       eventBus.on(GameEvents.COMBO, data => {
         if (this.enabled) {
           this.effectManager?.spawnComboLabel(data.x, data.y, data.kind);
+        }
+      })
+    );
+
+    this.eventSubscriptions.push(
+      eventBus.on(GameEvents.BOSS_ACT, data => {
+        const boss = BOSSES[data.boss as BossId];
+        const text = boss ? bossShout(boss.move, boss.shout, data.act, data.learnt) : null;
+        if (this.enabled && text) {
+          const color = data.act === 'broken' ? 0xffe58a : boss.color;
+          this.effectManager?.spawnShout(data.x, data.y, text, color);
         }
       })
     );

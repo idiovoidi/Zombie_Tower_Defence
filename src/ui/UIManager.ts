@@ -11,6 +11,7 @@ type StateVisibilityConfig = Record<string, ComponentVisibilityMap>;
 
 const UI_STATE_CONFIG: StateVisibilityConfig = {
   [GameConfig.GAME_STATES.MAIN_MENU]: {
+    bossBar: false,
     mainMenu: true,
     levelSelectMenu: false,
     mapEditorScreen: false,
@@ -22,6 +23,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     timeControlUI: false,
   },
   [GameConfig.GAME_STATES.LEVEL_SELECT]: {
+    bossBar: false,
     mainMenu: false,
     levelSelectMenu: true,
     mapEditorScreen: false,
@@ -33,6 +35,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     timeControlUI: false,
   },
   [GameConfig.GAME_STATES.MAP_EDITOR]: {
+    bossBar: false,
     mainMenu: false,
     levelSelectMenu: false,
     mapEditorScreen: true,
@@ -44,6 +47,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     timeControlUI: false,
   },
   [GameConfig.GAME_STATES.PLAYING]: {
+    bossBar: true,
     mainMenu: false,
     levelSelectMenu: false,
     mapEditorScreen: false,
@@ -55,6 +59,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     timeControlUI: true,
   },
   [GameConfig.GAME_STATES.WAVE_COMPLETE]: {
+    bossBar: true,
     mainMenu: false,
     levelSelectMenu: false,
     mapEditorScreen: false,
@@ -66,6 +71,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     timeControlUI: true,
   },
   [GameConfig.GAME_STATES.PAUSED]: {
+    bossBar: true,
     mainMenu: false,
     levelSelectMenu: false,
     mapEditorScreen: false,
@@ -77,6 +83,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     timeControlUI: true,
   },
   [GameConfig.GAME_STATES.GAME_OVER]: {
+    bossBar: false,
     mainMenu: false,
     levelSelectMenu: false,
     mapEditorScreen: false,
@@ -88,6 +95,7 @@ const UI_STATE_CONFIG: StateVisibilityConfig = {
     timeControlUI: false,
   },
   [GameConfig.GAME_STATES.VICTORY]: {
+    bossBar: false,
     mainMenu: false,
     levelSelectMenu: false,
     mapEditorScreen: false,

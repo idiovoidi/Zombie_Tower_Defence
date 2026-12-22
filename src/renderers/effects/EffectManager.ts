@@ -243,6 +243,10 @@ export class EffectManager {
     this.damageNumbers.spawnCombo(x, y, kind);
   }
 
+  public spawnShout(x: number, y: number, text: string, color: number): void {
+    this.damageNumbers.spawnShout(x, y, text, color);
+  }
+
   public spawnDamageFlash(target: PixiContainer, radius = 30): void {
     this.transient.spawnDamageFlash(target, radius);
   }

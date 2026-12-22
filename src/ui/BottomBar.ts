@@ -116,7 +116,7 @@ export class BottomBar extends UIComponent {
     this.nextTitle.text = preview?.title ?? '';
     preview?.rows.forEach((row, i) => {
       const x = i * CHIP_W;
-      const face = zombieIcon(row.type);
+      const face = zombieIcon(row.boss ?? row.type);
       face.position.set(x + 13, 13);
       const count = MetalUI.createText(`${row.count}`, 21, UI_COLORS.TEXT, '700');
       count.position.set(x + 31, 0);

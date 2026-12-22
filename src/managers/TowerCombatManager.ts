@@ -148,8 +148,8 @@ export class TowerCombatManager implements ZombieSpatialQuery {
       // Update tower
       tower.update(deltaTime);
 
-      // Wrecked by a Tank or Boss: silent until the player repairs it
-      if (tower.isWrecked()) {
+      // Wrecked by a Tank or Boss: silent until the player repairs it. Jammed: for a moment
+      if (tower.isWrecked() || tower.isJammed()) {
         continue;
       }
 

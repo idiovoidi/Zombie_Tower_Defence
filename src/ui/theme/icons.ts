@@ -114,6 +114,108 @@ const ZOMBIE_LOOKS: Readonly<Record<string, ZombieLook>> = {
     scale: 1.2,
     extra: g => g.poly([-9, -7, -9, -15, -4, -10, 0, -16, 4, -10, 9, -15, 9, -7]).fill(0xf2a93b),
   },
+  // Named bosses, by their id
+  sergeant: {
+    skin: 0x7c9160,
+    scale: 1.1,
+    extra: g => {
+      g.ellipse(0, -8, 15, 3).fill(0x5b4b2a);
+      g.poly([-7, -9, -6, -17, 0, -15, 6, -17, 7, -9]).fill(0x6e5c36);
+      g.rect(-7, -11, 14, 2).fill(0xb23a28);
+    },
+  },
+  antlers: {
+    skin: 0x7d6848,
+    scale: 1.05,
+    extra: g => {
+      for (const s of [-1, 1]) {
+        g.moveTo(s * 4, -9)
+          .lineTo(s * 9, -17)
+          .moveTo(s * 7, -13)
+          .lineTo(s * 13, -14)
+          .stroke({ width: 2.4, color: 0xd9c79c, cap: 'round' });
+      }
+    },
+  },
+  roadkill: {
+    skin: 0x9a7f63,
+    scale: 1.05,
+    extra: g => {
+      g.poly([-10, -4, -9, -12, 0, -15, 9, -12, 10, -4]).fill(0xc8452c);
+      g.rect(-2, -15, 4, 11).fill(0xf4ead0);
+      g.moveTo(-9, -9).lineTo(-14, -16).moveTo(9, -9).lineTo(14, -16);
+      g.stroke({ width: 2.6, color: 0xd9d2b8, cap: 'round' });
+    },
+  },
+  lollipop: {
+    skin: 0x9bb08a,
+    scale: 1,
+    extra: g => {
+      g.poly([-10, -5, -8, -13, 8, -13, 10, -5]).fill(0xf2efe2);
+      g.rect(-10, -7, 23, 2.4).fill(0x2a3a5a);
+      g.rect(13, -8, 2, 20).fill(0xf2efe2);
+      g.circle(14, -11, 6.5).fill(0xd8301f).stroke({ width: 1.4, color: 0xf6f2e6 });
+    },
+  },
+  landlord: {
+    skin: 0xa89a86,
+    scale: 1,
+    extra: g => {
+      g.rect(-12, -9, 24, 2.6).fill(0x1d1a22);
+      g.rect(-7, -20, 14, 12).fill(0x26222e);
+      g.rect(-7, -12, 14, 2.6).fill(0x8c2f3a);
+      g.circle(4, -2, 4).stroke({ width: 1.3, color: 0xe8c45a });
+    },
+  },
+  ironside: {
+    skin: 0x87929a,
+    scale: 1.1,
+    extra: g => {
+      g.roundRect(-10, -12, 20, 22, 3).fill(0x87929a).stroke({ width: 1.4, color: 0x2a3034 });
+      g.rect(-7, -4, 14, 3.4).fill(0x14150f);
+      g.rect(-4, -3.2, 3, 1.6).fill(0xffb03a);
+      g.rect(2, -3.2, 3, 1.6).fill(0xffb03a);
+    },
+  },
+  foreman: {
+    skin: 0x8f9a86,
+    scale: 1.05,
+    extra: g => {
+      g.poly([-10, -6, -8, -14, 0, -16, 8, -14, 10, -6]).fill(0xffc23d);
+      g.rect(-12, -7, 24, 2.6).fill(0xd99a1e);
+      g.circle(-4, -1, 3.6).fill(0x1b2a30).stroke({ width: 1.2, color: 0x8a5a2a });
+      g.circle(4, -1, 3.6).fill(0x1b2a30).stroke({ width: 1.2, color: 0x8a5a2a });
+    },
+  },
+  twins: {
+    skin: 0x8a9a70,
+    scale: 1.05,
+    extra: g => {
+      g.poly([-9, -6, -9, -14, 9, -15, 9, -7]).fill(0x6a3a1c);
+      g.rect(-9, 9, 18, 3).fill(0xb8392c);
+    },
+  },
+  bogmother: {
+    skin: 0x6d8c42,
+    scale: 1.15,
+    extra: g => {
+      for (const x of [-9, -6, 6, 9]) {
+        g.rect(x - 1, -8, 2, 17).fill(0x2f4a1e);
+      }
+      g.ellipse(0, -10, 11, 3).fill(0x3f7a3a);
+      g.circle(0, -12, 3).fill(0xf0b6cf);
+    },
+  },
+  zero: {
+    skin: 0xc4cfc0,
+    scale: 1.1,
+    extra: g => {
+      g.ellipse(0, -10, 9, 5.5).fill(0xe08a94);
+      for (const x of [-4, 0, 4]) {
+        g.rect(x - 0.6, -14, 1.2, 7).fill(0xa84a5a);
+      }
+    },
+  },
   NecroTank: {
     skin: 0x6f5a86,
     scale: 1.2,

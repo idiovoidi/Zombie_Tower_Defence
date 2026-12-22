@@ -147,6 +147,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   private healthBar: Graphics | null = null;
   private wreckedLook = false;
   private aimBadge: Container | null = null;
+  /** Told to hold fire (the Lollipop Lady's sign) for this much longer. */
+  private jammedMs = 0;
+  private jamSign: Graphics | null = null;
   private aimBadgeLabel: Text | null = null;
 
   // Static animation handler map - Strategy pattern implementation
@@ -346,6 +349,12 @@ export class Tower extends GameObject implements ITower, TowerEffects {
     super.update(deltaTime);
     this.gameClock += deltaTime;
     this.lastStepMs = deltaTime;
+    if (this.jammedMs > 0) {
+      this.jammedMs -= deltaTime;
+      if (this.jammedMs <= 0 && this.jamSign) {
+        this.jamSign.visible = false;
+      }
+    }
 
     // Update idle animation
     this.updateIdleAnimation(deltaTime);
@@ -715,6 +724,27 @@ export class Tower extends GameObject implements ITower, TowerEffects {
   /** A tower knocked to 0 health by a smash: it stops firing until repaired. */
   public isWrecked(): boolean {
     return !this.isAlive();
+  }
+
+  /** Hold fire for a while, with a stop sign over the tower. */
+  public jam(durationMs: number): void {
+    this.jammedMs = Math.max(this.jammedMs, durationMs);
+    if (!this.jamSign) {
+      const sign = new Graphics();
+      const points = Array.from({ length: 8 }, (_, i) => Math.PI / 8 + (i * Math.PI) / 4).flatMap(
+        a => [Math.cos(a) * 11, Math.sin(a) * 11]
+      );
+      sign.poly(points).fill(0xd8301f).stroke({ width: 2, color: 0xf6f2e6 });
+      sign.rect(-6, -1.8, 12, 3.6).fill(0xf6f2e6);
+      sign.position.set(0, -34);
+      this.addChild(sign);
+      this.jamSign = sign;
+    }
+    this.jamSign.visible = true;
+  }
+
+  public isJammed(): boolean {
+    return this.jammedMs > 0;
   }
 
   /** Back to full health (the player pays for this through EconomyState.repairTower). */

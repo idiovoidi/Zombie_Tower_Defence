@@ -4,7 +4,7 @@
  * Plays a whole level headlessly, from the real game data: the level's money and lives, the
  * map's path, the wave table (counts, spawn spacing, difficulty scale), zombie health, speed,
  * reward and camp damage, tower stats, upgrade costs, upgrade paths, damage resistances, boss
- * and necro summons, and tanks smashing towers (with the real TowerSiegeManager).
+ * and necro summons, the named bosses' moves (with the real BossBrain), and tanks smashing towers (with the real TowerSiegeManager).
  *
  * A scripted player builds and upgrades by "damage per pass per dollar" and repairs wrecked
  * towers. It is a model, not the game: no projectile travel or misses, no limb damage, simple
@@ -17,6 +17,7 @@ import {
   TOWER_MAX_LEVEL,
   waveClearBonus,
 } from '../../src/config/balanceConstants';
+import { BOSSES, type BossId } from '../../src/config/bosses';
 import { CLOAK, COMBOS, comboFor, hitMultiplier } from '../../src/config/combos';
 import { GameConfig } from '../../src/config/gameConfig';
 import {
@@ -44,6 +45,7 @@ import type { LevelData } from '../../src/managers/LevelManager';
 import { MapManager } from '../../src/managers/MapManager';
 import { TowerSiegeManager } from '../../src/managers/TowerSiegeManager';
 import { WaveManager } from '../../src/managers/WaveManager';
+import { BossBrain } from '../../src/objects/zombies/BossBrain';
 import { BurnState } from '../../src/objects/zombies/BurnState';
 import { MarkState } from '../../src/objects/zombies/MarkState';
 import { ensurePathGraph, pathGraphToSegments, resolveRandomPath } from '../../src/path/pathGraph';
@@ -105,6 +107,11 @@ class SimZombie {
   public nextAbilityMs: number;
   public readonly marks = new MarkState();
   public revealedMs = 0;
+  public cloakMs = 0;
+  public hurryMs = 0;
+  public hurryPace = 1;
+  public pace = 1;
+  public brain: BossBrain | null = null;
   constructor(
     public readonly type: string,
     public health: number,
@@ -117,7 +124,7 @@ class SimZombie {
   }
   hiddenFrom(p: Point): boolean {
     return (
-      this.type === 'Stealth' &&
+      (this.type === 'Stealth' || this.cloakMs > 0) &&
       this.revealedMs <= 0 &&
       (p.x - this.position.x) ** 2 + (p.y - this.position.y) ** 2 > CLOAK.SPOT_RANGE ** 2
     );
@@ -134,6 +141,7 @@ class SimTower {
   public level = 1;
   public specialty: TowerSpecialty | null = null;
   public cooldown = 0;
+  public jammedMs = 0;
   public health: number;
   public maxHealth: number;
   public damage = 0;
@@ -226,6 +234,8 @@ export interface SimResult {
   wrecks: number;
   spawned: number;
   killed: number;
+  /** How the named bosses did: moves landed and broken, and how far down the road the last fell. */
+  boss: { strikes: number; broken: number; reached: number };
   /** Money left unspent at the end. */
   bank: number;
   /** Damage dealt per tower type. */
@@ -296,6 +306,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   let wrecks = 0;
   let spawned = 0;
   let killed = 0;
+  const boss = { strikes: 0, broken: 0, reached: 0 };
   let worstWaveLoss = 0;
   let worstWave = 0;
 
@@ -397,6 +408,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   const strike = (z: SimZombie, amount: number, by: string): void => {
     damageBy[by] = (damageBy[by] ?? 0) + Math.min(amount, Math.max(0, z.health));
     z.health -= amount;
+    z.brain?.noteDamage(by, amount);
     z.revealedMs = CLOAK.REVEAL_MS;
   };
   const resistance = (z: SimZombie, towerType: string): number =>
@@ -407,7 +419,8 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   const hit = (z: SimZombie, towerType: string, amount: number): void => {
     if (z.dead) return;
     const combo = comboFor(towerType, z.marks);
-    const dealt = amount * hitMultiplier(resistance(z, towerType), combo);
+    const resist = resistance(z, towerType) * (z.brain?.damageTaken(towerType) ?? 1);
+    const dealt = amount * hitMultiplier(resist, combo);
     strike(z, dealt, towerType);
     if (towerType === 'Tesla') {
       const elite = zombieType(z.type).elite ? COMBOS.ELITE_STUN : 1;
@@ -444,11 +457,16 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
   for (wave = 1; wave <= totalWaves; wave++) {
     spend();
     const startLives = lives;
-    const queue: Array<{ type: string; at: number; route: Route }> = [];
+    const queue: Array<{ type: string; at: number; route: Route; boss?: BossId }> = [];
     for (const squad of waves.getSquads(wave)) {
       const route = routes[Math.floor(rng() * routes.length)];
       for (let i = 0; i < squad.count; i++) {
-        queue.push({ type: squad.type, at: squad.atMs + i * squad.gapMs, route });
+        queue.push({
+          type: squad.type,
+          at: squad.atMs + i * squad.gapMs,
+          route,
+          boss: squad.boss,
+        });
       }
     }
     queue.sort((a, b) => a.at - b.at);
@@ -456,13 +474,77 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
     zombies = [];
     const corpses: Point[] = [];
     const pools: Pool[] = [];
-    const makeZombie = (type: string, route: Route, from = 0): SimZombie => {
-      const hp = ZombieStats.calculateZombieHealth(type, wave);
+    /** The real boss brain, given the simulator's zombies and towers to work on. */
+    const makeBrain = (z: SimZombie, id: BossId): BossBrain =>
+      new BossBrain(
+        id,
+        {
+          healthRatio: () => z.health / z.maxHealth,
+          isStunned: () => z.marks.stunned,
+          isBogged: () => z.slow > 0,
+          isCracked: () => z.marks.cracked,
+          sealArmor: () => z.marks.seal(),
+          mend: share => {
+            z.health = Math.min(z.maxHealth, z.health + z.maxHealth * share);
+          },
+          setPace: pace => {
+            z.pace = pace;
+          },
+          stagger: ms => z.marks.hold(ms),
+          cloak: ms => {
+            z.cloakMs = ms;
+            z.revealedMs = 0;
+          },
+        },
+        {
+          company: radius =>
+            nearby(zombies, z.position, radius)
+              .filter(other => other !== z)
+              .map(other => ({
+                isElite: () => zombieType(other.type).elite === true,
+                mend: share => {
+                  other.health = Math.min(other.maxHealth, other.health + other.maxHealth * share);
+                },
+                hurry: (pace, ms) => {
+                  other.hurryPace = pace;
+                  other.hurryMs = ms;
+                },
+                cloak: ms => {
+                  other.cloakMs = ms;
+                  other.revealedMs = 0;
+                },
+                swallow: () => {
+                  other.dead = true;
+                },
+              })),
+          jamTowers: (radius, ms) => {
+            const near = towers.filter(
+              tw => Math.hypot(tw.position.x - z.position.x, tw.position.y - z.position.y) <= radius
+            );
+            for (const tw of near) tw.jammedMs = ms;
+            return near.length;
+          },
+          summon: count => {
+            for (let i = 0; i < count; i++) {
+              makeZombie(GameConfig.ZOMBIE_TYPES.SWARM, z.route, z.travelled);
+            }
+          },
+          siblings: () =>
+            zombies.filter(other => other !== z && !other.dead && other.brain?.id === id).length,
+        },
+        act => {
+          if (act === 'strike') boss.strikes++;
+          if (act === 'broken') boss.broken++;
+        }
+      );
+    const makeZombie = (type: string, route: Route, from = 0, bossId?: BossId): SimZombie => {
+      const hp =
+        ZombieStats.calculateZombieHealth(type, wave) * (bossId ? BOSSES[bossId].health : 1);
       const z = new SimZombie(
         type,
         hp,
         hp,
-        zombieType(type).speed * (0.85 + rng() * 0.3),
+        zombieType(type).speed * (bossId ? BOSSES[bossId].speed : 0.85 + rng() * 0.3),
         route,
         rng
       );
@@ -470,6 +552,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       route.at(from, z.position);
       zombies.push(z);
       spawned++;
+      if (bossId) z.brain = makeBrain(z, bossId);
       return z;
     };
 
@@ -479,7 +562,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       t += STEP_MS;
       while (queue.length > 0 && queue[0].at <= t) {
         const q = queue.shift();
-        if (q) makeZombie(q.type, q.route);
+        if (q) makeZombie(q.type, q.route, 0, q.boss);
       }
 
       // Move, abilities
@@ -487,10 +570,15 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
         if (z.dead) continue;
         z.marks.update(STEP_MS);
         z.revealedMs -= STEP_MS;
-        if (!z.marks.stunned) z.travelled += z.speed * (1 - z.slow) * (STEP_MS / 1000);
+        z.cloakMs -= STEP_MS;
+        z.hurryMs -= STEP_MS;
+        const pace = z.pace * (z.hurryMs > 0 ? z.hurryPace : 1);
+        if (!z.marks.stunned) z.travelled += z.speed * pace * (1 - z.slow) * (STEP_MS / 1000);
         z.route.at(z.travelled, z.position);
+        z.brain?.update(STEP_MS);
+        if (z.brain) boss.reached = Math.max(boss.reached, z.travelled / z.route.length);
         z.slow = 0;
-        if (z.type === 'Boss' || z.type === 'NecroTank') {
+        if (!z.brain && (z.type === 'Boss' || z.type === 'NecroTank')) {
           z.timer += STEP_MS;
           if (z.timer >= z.nextAbilityMs) {
             z.timer = 0;
@@ -536,7 +624,9 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
       // Towers fire (default aim: closest)
       for (const tw of towers) {
         tw.cooldown -= STEP_MS;
-        if (tw.health <= 0 || tw.cooldown > 0) continue;
+        tw.jammedMs -= STEP_MS;
+        if (tw.jammedMs > 0) tw.cooldown = Math.max(tw.cooldown, 0);
+        if (tw.health <= 0 || tw.cooldown > 0 || tw.jammedMs > 0) continue;
         let target: SimZombie | null = null;
         let best = tw.range * tw.range;
         for (const z of zombies) {
@@ -660,6 +750,7 @@ export function simulateLevel(level: LevelData, opts: SimOptions): SimResult {
     wrecks,
     spawned,
     killed,
+    boss,
     bank: money,
     damageBy,
     builtBy: Object.fromEntries(SIM_TOWER_TYPES.map(type => [type, typeCount(type)])),

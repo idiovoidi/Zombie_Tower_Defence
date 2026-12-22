@@ -1,3 +1,4 @@
+import { BOSSES, type BossId } from '../config/bosses';
 import { zombieType } from '../config/zombieTypes';
 
 type AnnouncementTone = 'normal' | 'elite' | 'clear';
@@ -11,26 +12,31 @@ export interface WaveAnnouncement {
 export interface WaveGroupCount {
   type: string;
   count: number;
+  /** A named boss. */
+  boss?: BossId;
 }
 
 /** Same type listed twice counts once; empty groups are dropped; bosses first, then the biggest. */
 function tally(groups: readonly WaveGroupCount[]): WaveGroupCount[] {
-  const totals = new Map<string, number>();
-  for (const { type, count } of groups) {
-    if (count > 0) {
-      totals.set(type, (totals.get(type) ?? 0) + count);
+  const totals = new Map<string, WaveGroupCount>();
+  for (const group of groups) {
+    if (group.count > 0) {
+      const key = group.boss ?? group.type;
+      const seen = totals.get(key);
+      totals.set(key, { ...group, count: group.count + (seen?.count ?? 0) });
     }
   }
-  return [...totals.entries()]
-    .map(([type, count]) => ({ type, count }))
-    .sort(
-      (a, b) =>
-        Number(zombieType(b.type).elite ?? false) - Number(zombieType(a.type).elite ?? false) ||
-        b.count - a.count
-    );
+  return [...totals.values()].sort(
+    (a, b) =>
+      Number(zombieType(b.type).elite ?? false) - Number(zombieType(a.type).elite ?? false) ||
+      b.count - a.count
+  );
 }
 
-function named({ type, count }: WaveGroupCount): string {
+function named({ type, count, boss }: WaveGroupCount): string {
+  if (boss) {
+    return BOSSES[boss].name;
+  }
   const { label } = zombieType(type);
   if (count === 1) {
     return `1 ${label}`;
@@ -91,6 +97,7 @@ export function bannerPose(elapsedSec: number, holdSec: number): BannerPose {
 
 interface WavePreviewRow {
   type: string;
+  boss?: BossId;
   label: string;
   count: number;
   elite: boolean;
@@ -117,11 +124,12 @@ export function previewWave(
   }
   const rows = tally(groups)
     .slice(0, PREVIEW_MAX_ROWS)
-    .map(({ type, count }) => ({
+    .map(({ type, count, boss }) => ({
       type,
       count,
-      label: zombieType(type).label,
+      label: boss ? BOSSES[boss].short : zombieType(type).label,
       elite: zombieType(type).elite ?? false,
+      ...(boss ? { boss } : {}),
     }));
   const lead = totalWaves !== undefined && wave === totalWaves ? 'LAST WAVE' : `WAVE ${wave}`;
   return {

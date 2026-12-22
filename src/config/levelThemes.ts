@@ -1,3 +1,4 @@
+import type { BossId } from './bosses';
 import { GameConfig } from './gameConfig';
 
 /**
@@ -13,8 +14,8 @@ export interface RosterEntry {
   weight: number;
 }
 
-/** [type, share of the budget] or [type, fixed number of them]. */
-export type SpecialPart = { type: string; share?: number; count?: number };
+/** [type, share of the budget] or [type, fixed number of them]. `boss` names a Boss (config/bosses). */
+export type SpecialPart = { type: string; share?: number; count?: number; boss?: BossId };
 
 export interface SpecialWave {
   title: string;
@@ -60,7 +61,7 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       10: {
         title: 'GRADUATION DAY',
         parts: [
-          { type: T.TANK, count: 1 },
+          { type: T.BOSS, count: 1, boss: 'sergeant' },
           { type: T.SWARM, share: 0.5 },
           { type: T.BASIC, share: 0.5 },
         ],
@@ -90,6 +91,7 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       12: {
         title: 'THE FOREST EMPTIES',
         parts: [
+          { type: T.BOSS, count: 1, boss: 'antlers' },
           { type: T.STEALTH, share: 0.5 },
           { type: T.FAST, share: 0.25 },
           { type: T.TANK, share: 0.25 },
@@ -120,7 +122,7 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       15: {
         title: 'THE BIG STAMPEDE',
         parts: [
-          { type: T.BOSS, count: 1 },
+          { type: T.BOSS, count: 1, boss: 'roadkill' },
           { type: T.FAST, share: 0.7 },
           { type: T.SWARM, share: 0.3 },
         ],
@@ -157,7 +159,7 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       14: {
         title: 'GRIDLOCK',
         parts: [
-          { type: T.NECRO_TANK, count: 1 },
+          { type: T.BOSS, count: 1, boss: 'lollipop' },
           { type: T.ARMORED, share: 0.4 },
           { type: T.BASIC, share: 0.6 },
         ],
@@ -186,8 +188,9 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       },
       15: {
         title: 'RUSH HOUR',
+        budget: 1,
         parts: [
-          { type: T.BOSS, count: 1 },
+          { type: T.BOSS, count: 1, boss: 'landlord' },
           { type: T.SWARM, share: 0.7 },
           { type: T.FAST, share: 0.3 },
         ],
@@ -218,9 +221,9 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       },
       16: {
         title: 'THE SIEGE TRAIN',
-        budget: 1.6,
+        budget: 1.5,
         parts: [
-          { type: T.BOSS, count: 1 },
+          { type: T.BOSS, count: 1, boss: 'ironside' },
           { type: T.ARMORED, share: 0.6 },
           { type: T.TANK, share: 0.4 },
         ],
@@ -256,8 +259,9 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       },
       18: {
         title: 'TOTAL RECALL',
+        budget: 1,
         parts: [
-          { type: T.BOSS, count: 1 },
+          { type: T.BOSS, count: 1, boss: 'foreman' },
           { type: T.NECRO_TANK, count: 1 },
           { type: T.MECHANICAL, share: 1 },
         ],
@@ -301,7 +305,7 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       20: {
         title: 'BOTH ROADS',
         parts: [
-          { type: T.BOSS, count: 2 },
+          { type: T.BOSS, count: 2, boss: 'twins' },
           { type: T.TANK, share: 0.6 },
           { type: T.FAST, share: 0.4 },
         ],
@@ -345,7 +349,8 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       20: {
         title: 'LOW TIDE',
         parts: [
-          { type: T.NECRO_TANK, count: 2 },
+          { type: T.BOSS, count: 1, boss: 'bogmother' },
+          { type: T.NECRO_TANK, count: 1 },
           { type: T.SWARM, share: 0.6 },
           { type: T.STEALTH, share: 0.4 },
         ],
@@ -391,7 +396,7 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
       22: {
         title: 'PATIENT ZERO',
         parts: [
-          { type: T.BOSS, count: 2 },
+          { type: T.BOSS, count: 1, boss: 'zero' },
           { type: T.NECRO_TANK, count: 1 },
           { type: T.STEALTH, share: 0.3 },
           { type: T.MECHANICAL, share: 0.3 },
@@ -416,6 +421,13 @@ export const ENDLESS_ROTATION: readonly string[] = [
   'level5',
   'level6',
 ];
+
+/** The boss a level ends on. */
+export function levelBoss(levelId: string): BossId | null {
+  const specials = LEVEL_THEMES[levelId]?.specials ?? {};
+  const last = Math.max(0, ...Object.keys(specials).map(Number));
+  return specials[last]?.parts.find(part => part.boss)?.boss ?? null;
+}
 
 export function levelThreat(levelId: string): string | null {
   return levelId === ENDLESS_LEVEL

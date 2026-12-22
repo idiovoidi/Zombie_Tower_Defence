@@ -237,6 +237,11 @@ export class SoundManager {
       bus.on(GameEvents.ZOMBIE_ABILITY, e =>
         this.play(e.kind === 'raise' ? 'necro_raise' : 'boss_roar', e.x)
       ),
+      bus.on(GameEvents.BOSS_ACT, ({ act, x }) => {
+        if (act !== 'end') {
+          this.play(act === 'arrive' ? 'boss_roar' : `boss_${act}`, x);
+        }
+      }),
       bus.on(GameEvents.GAME_VICTORY, () => {
         if (this.pendingClear) {
           clearTimeout(this.pendingClear);
