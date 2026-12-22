@@ -675,7 +675,8 @@ export class GameManager {
       this.visualMapRenderer = new VisualMapRenderer(
         this.app,
         this.mapManager,
-        this.worldContainer
+        this.worldContainer,
+        () => this.campUpgradeManager.getLevels()
       );
     }
   }

@@ -61,6 +61,17 @@ export class CampUpgradeManager {
     return this.levels.get(id) ?? 0;
   }
 
+  /** Every upgrade with its level. */
+  public getLevels(): Record<CampUpgradeId, number> {
+    return {
+      walls: this.getLevel('walls'),
+      scavengers: this.getLevel('scavengers'),
+      cache: this.getLevel('cache'),
+      workshop: this.getLevel('workshop'),
+      radio: this.getLevel('radio'),
+    };
+  }
+
   /** Stars for the next level, or null at the top. */
   public getNextCost(id: CampUpgradeId): number | null {
     return CAMP_LEVEL_COST[this.getLevel(id)] ?? null;

@@ -33,6 +33,7 @@ import { snapWaypoint } from '../customMaps/gridSnap';
 import { pickJsonFileText } from '../customMaps/pickJsonFile';
 import type { CustomDecoration } from '../customMaps/types';
 import type { ZombieGroup } from '../managers/WaveManager';
+import { drawGraveyard } from '../renderers/map/GraveyardRenderer';
 import { type MetalButtonVariant, MetalUI } from './theme/MetalUI';
 import { UIComponent } from './UIComponent';
 
@@ -105,6 +106,7 @@ export class MapEditorScreen extends UIComponent {
 
   private playArea: Graphics;
   private groundGfx: Graphics;
+  private readonly yardGfx = new Graphics();
   private zoneGfx: Graphics;
   private sceneryGfx: Graphics;
   private pathGfx: Graphics;
@@ -295,6 +297,7 @@ export class MapEditorScreen extends UIComponent {
     this.playArea.on('pointerupoutside', e => this.onPointerUp(e));
 
     this.addChild(this.groundGfx);
+    this.addChild(this.yardGfx);
     this.addChild(this.zoneGfx);
     this.addChild(this.zoneLabels);
     this.addChild(this.sceneryGfx);
@@ -860,14 +863,8 @@ export class MapEditorScreen extends UIComponent {
 
     // Graveyard (zombies always walk out of here)
     const gy = GRAVEYARD;
-    g.rect(gy.X, gy.Y, gy.WIDTH, gy.HEIGHT).fill({ color: 0x1c2416, alpha: 0.9 });
-    g.rect(gy.X, gy.Y, gy.WIDTH, gy.HEIGHT).stroke({ width: 3, color: 0x3a3a3a });
-    for (let i = 0; i < 9; i++) {
-      const sx = gy.X + 30 + (i % 3) * 40;
-      const sy = gy.Y + 40 + Math.floor(i / 3) * 80;
-      g.roundRect(sx - 7, sy - 12, 14, 18, 6).fill(0x6a6a62);
-      g.rect(sx - 9, sy + 5, 18, 4).fill(0x3a3a32);
-    }
+    this.yardGfx.position.set(gy.X, gy.Y);
+    drawGraveyard(this.yardGfx, '');
 
     // Bottom bar zone (covered by the in-game HUD)
     const barTop = GameConfig.SCREEN_HEIGHT - GameConfig.UI_BOTTOM_BAR_HEIGHT;
@@ -892,7 +889,7 @@ export class MapEditorScreen extends UIComponent {
       t.position.set(x, y);
       this.zoneLabels.addChild(t);
     };
-    label('GRAVEYARD', gy.X + gy.WIDTH / 2, gy.Y + 6, 0xaaaaaa);
+    label('GRAVEYARD', gy.X + gy.WIDTH / 2, gy.Y - 40, 0xaaaaaa);
     label('BOTTOM BAR - KEEP ROADS ABOVE', w / 2, barTop + 6, 0xffcc00);
   }
 
