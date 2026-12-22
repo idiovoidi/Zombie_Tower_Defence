@@ -198,24 +198,27 @@ export const LEVEL_THEMES: Readonly<Record<string, LevelTheme>> = {
   level10: {
     threat: 'Armor bounces bullets. Crack it with grenades first.',
     signature: T.ARMORED,
-    pressure: 3.8,
+    pressure: 2.2,
     roster: [
       { type: T.ARMORED, from: 2, weight: 3.5 },
       { type: T.BASIC, from: 1, weight: 2 },
-      { type: T.FAST, from: 1, weight: 2.5 },
+      { type: T.FAST, from: 1, weight: 1.5 },
       { type: T.TANK, from: 9, weight: 1.5 },
     ],
     specials: {
       6: { title: 'IRON COLUMN', parts: [{ type: T.ARMORED, share: 1 }] },
       11: {
         title: 'UPHILL PUSH',
+        budget: 1.4,
         parts: [
+          { type: T.BOSS, count: 1 },
           { type: T.TANK, share: 0.6 },
           { type: T.ARMORED, share: 0.4 },
         ],
       },
       16: {
         title: 'THE SIEGE TRAIN',
+        budget: 1.6,
         parts: [
           { type: T.BOSS, count: 1 },
           { type: T.ARMORED, share: 0.6 },
