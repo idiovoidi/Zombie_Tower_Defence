@@ -74,7 +74,7 @@ const ZOMBIE_TYPES: Readonly<Record<string, ZombieTypeStats>> = {
     campDamage: 1,
     threat: 0.5,
     packGapMs: 270,
-    label: 'SWARM',
+    label: 'SWARMER',
     hint: 'Comes in crowds, use area damage',
   },
   [T.STEALTH]: {

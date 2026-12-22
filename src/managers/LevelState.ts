@@ -153,7 +153,7 @@ export class LevelState {
    * @param deltaTime - Time since last frame
    * @param isPlaying - Whether the game is currently playing
    */
-  public update(deltaTime: number, isPlaying: boolean, animateDeaths = false): void {
+  public update(deltaTime: number, isPlaying: boolean, betweenWaves = false): void {
     // Update effect manager (always runs for visual effects)
     if (this.effectManager) {
       this.effectManager.update(deltaTime);
@@ -165,9 +165,10 @@ export class LevelState {
       // TowerCombatManager.update also advances projectiles while playing
       this.towerCombatManager.update(deltaTime);
     } else {
-      // Between waves, bodies from the last kills still fall and settle (not while paused)
-      if (animateDeaths) {
+      // Between waves bodies still fall and settle, and towers finish their recoil and flashes
+      if (betweenWaves) {
         this.zombieManager.updateDyingOnly(deltaTime);
+        this.towerCombatManager.animateTowers(deltaTime);
         this.syncEntityArrays();
       }
       // Keep projectiles moving/cleaning up outside PLAYING (combat tick is paused)

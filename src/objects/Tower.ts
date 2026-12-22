@@ -21,7 +21,7 @@ import { ambientGlowAlpha, shotGlowAlpha } from '../renderers/lighting/glowMath'
 import { lightingManager } from '../renderers/lighting/LightingManager';
 import { getTowerLightingFilter } from '../renderers/lighting/TowerLightingFilter';
 import { drawTowerShadow } from '../renderers/lighting/TowerShadow';
-import { TowerRenderer } from '../renderers/towers/TowerRenderer';
+import { MUZZLE_FLASH_MS, TowerRenderer } from '../renderers/towers/TowerRenderer';
 import { muzzleDistance } from '../renderers/towers/towerArt';
 import type { TowerEffects } from '../types/tower-internal';
 import { EffectCleanupManager } from '../utils/EffectCleanupManager';
@@ -305,6 +305,9 @@ export class Tower extends GameObject implements ITower, TowerEffects {
       return;
     }
     this.shotGlowAgeMs += deltaTime;
+    if (this.shotGlowAgeMs >= MUZZLE_FLASH_MS) {
+      this.renderer.hideFlash(this.barrel);
+    }
     const { PEAK_ALPHA, DURATION_MS } = LIGHTING.SHOT_GLOW;
     const alpha = shotGlowAlpha(this.shotGlowAgeMs, PEAK_ALPHA, DURATION_MS);
     this.shotGlow.alpha = alpha;

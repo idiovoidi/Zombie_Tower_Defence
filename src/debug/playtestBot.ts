@@ -898,7 +898,7 @@ export class PlaytestBot {
         }
       }
     } else {
-      await this.clickButton(/^UPGRADE/);
+      await this.clickButton(/^UPGRADE/, this.ctx.ui.towerInfoPanel);
     }
     if (tower.getUpgradeLevel() > levelBefore) {
       if (tower.getSpecialty()) {

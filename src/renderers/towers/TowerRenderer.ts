@@ -1,10 +1,10 @@
 import { type Container, Graphics } from 'pixi.js';
 import { TOWER_MAX_LEVEL } from '../../config/balanceConstants';
-import { EffectCleanupManager } from '../../utils/EffectCleanupManager';
 import { getTowerLightingFilter } from '../lighting/TowerLightingFilter';
 import { drawLevelPips, muzzleDistance, towerArt, towerTier } from './towerArt';
 
-const FLASH_MS = 90;
+/** How long the muzzle flash shows, in game time. */
+export const MUZZLE_FLASH_MS = 90;
 
 /** Draws any tower from its entry in towerArt. */
 export class TowerRenderer {
@@ -34,12 +34,22 @@ export class TowerRenderer {
     art.gun(gun, tier);
   }
 
-  /** Muzzle flash. The kick-back itself is animated by the tower, in game time. */
+  /**
+   * Muzzle flash, drawn into one reused shape on the barrel. The tower hides it again after
+   * MUZZLE_FLASH_MS (see hideFlash); the kick-back is animated by the tower too.
+   */
   public renderShootingEffect(barrel: Container, type: string, level: number): void {
     const { color, core, size } = towerArt(type).flash;
     const y = muzzleDistance(type, level);
     const s = size * (1 + (level - 1) * 0.07);
-    const flash = new Graphics();
+    let flash = barrel.getChildByLabel?.('flash') as Graphics | null | undefined;
+    if (!flash) {
+      flash = new Graphics();
+      flash.label = 'flash';
+      barrel.addChild(flash);
+    }
+    flash.clear();
+    flash.visible = true;
     flash.circle(0, y + s * 0.3, s * 1.5).fill({ color, alpha: 0.28 });
     flash
       .poly([-s * 0.55, y - 1, 0, y + s * 2.1, s * 0.55, y - 1, 0, y + s * 0.4])
@@ -48,13 +58,13 @@ export class TowerRenderer {
       .poly([-s, y + s * 0.9, 0, y - 2, s, y + s * 0.9, 0, y + s * 0.5])
       .fill({ color, alpha: 0.75 });
     flash.circle(0, y + s * 0.25, s * 0.45).fill(core);
-    barrel.addChild(flash);
-    EffectCleanupManager.after(FLASH_MS, () => {
-      if (barrel && !barrel.destroyed) {
-        barrel.removeChild(flash);
-        flash.destroy();
-      }
-    });
+  }
+
+  public hideFlash(barrel: Container): void {
+    const flash = barrel.getChildByLabel?.('flash');
+    if (flash) {
+      flash.visible = false;
+    }
   }
 }
 

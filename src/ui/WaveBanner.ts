@@ -38,11 +38,11 @@ export class WaveBanner extends UIComponent {
     const bar = new Container();
     // A band that fades out at both ends, so it sits on the map without boxing it in
     const band = new Graphics();
-    const steps = 16;
+    const steps = 64;
     for (let i = 0; i < steps; i++) {
-      const edge = Math.min(1, Math.min(i + 0.5, steps - i - 0.5) / 5);
+      const edge = Math.min(1, Math.min(i + 0.5, steps - i - 0.5) / 20);
       band
-        .rect((WIDTH * i) / steps, 0, WIDTH / steps + 0.5, HEIGHT)
+        .rect((WIDTH * i) / steps, 0, WIDTH / steps, HEIGHT)
         .fill({ color: UI_COLORS.INK, alpha: 0.8 * edge });
     }
     bar.addChild(band);

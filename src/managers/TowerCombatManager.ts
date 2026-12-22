@@ -128,6 +128,13 @@ export class TowerCombatManager implements ZombieSpatialQuery {
     return this.towers;
   }
 
+  /** Tower animation without any aiming or firing, for the break between waves. */
+  public animateTowers(deltaTime: number): void {
+    for (const tower of this.towers) {
+      tower.update(deltaTime);
+    }
+  }
+
   public update(deltaTime: number): void {
     // OPTIMIZATION: Use batch update for spatial grid (much faster than individual updates)
     // Filter active zombies once instead of checking in loop
